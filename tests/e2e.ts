@@ -99,6 +99,15 @@ try {
   await host.getByRole('button', { name: /Pausar/ }).click();
   await host.getByRole('button', { name: 'Cerrar', exact: true }).click();
   await marcos.getByText('Partida en pausa').waitFor();
+  for (const pose of ['brindis', 'campeona', 'dormida', 'olfateando']) {
+    const width = await marcos.evaluate(async (name) => {
+      const img = new Image();
+      img.src = new URL(`rocio/${name}.jpg`, document.baseURI).href;
+      await img.decode();
+      return img.naturalWidth;
+    }, pose);
+    assert.ok(width > 0, `falta la imagen ${pose}`);
+  }
   await shot(marcos, '09-pausa');
   await host.getByRole('button', { name: 'Reanudar' }).click();
 

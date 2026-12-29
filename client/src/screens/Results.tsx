@@ -31,7 +31,7 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
   if (!revealed) {
     return (
       <div className="suspense" role="status">
-        <Rocio size={120} className="sniffing" />
+        <Rocio pose="olfateando" size={220} className="sniffing" />
         <p>Rocío está olfateando al culpable…</p>
       </div>
     );
@@ -42,7 +42,10 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
       {winners.length > 0 && <Confetti />}
       <section className="winners">
         {winners.length === 0 ? (
-          <p className="muted">Nadie ha votado. Rocío se ha quedado dormida. 💤</p>
+          <>
+            <Rocio pose="dormida" />
+            <p className="muted">Nadie ha votado. Rocío se ha quedado dormida. 💤</p>
+          </>
         ) : (
           <>
             {winners.length > 1 && <p className="tie">¡Empate!</p>}
@@ -68,7 +71,10 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
       )}
 
       {state.settings.drinkMode && round.number % 5 === 0 && (
-        <p className="drink toast-rocio">🐶 <strong>Ronda de Rocío:</strong> ¡brindis por la jefa, bebe todo el mundo!</p>
+        <div className="drink toast-rocio">
+          <Rocio pose="brindis" />
+          <p><strong>Ronda de Rocío:</strong> ¡brindis por la jefa, bebe todo el mundo!</p>
+        </div>
       )}
 
       <ol className="ranking">

@@ -2,6 +2,7 @@ import { QUESTION_PREFIX } from '../../../shared/constants.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { Confetti } from '../components/Confetti.tsx';
 import { Logo } from '../components/Logo.tsx';
+import { Rocio } from '../components/Rocio.tsx';
 import { sipsLabel } from '../lib/drinks.ts';
 import type { Send, Snapshot } from '../net/useGame.ts';
 import { percent, votesLabel } from './Results.tsx';
@@ -28,6 +29,7 @@ export function Final({ state, send }: { state: Snapshot; send: Send }) {
       </header>
 
       <section className="final-hero">
+        <Rocio pose="campeona" />
         <h1>¡Se acabó!</h1>
         {top.length > 0 ? (
           <>
