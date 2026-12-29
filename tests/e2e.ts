@@ -85,6 +85,8 @@ try {
   await marcos.getByRole('button', { name: 'Señalar a Pablo' }).click();
   await vote(pablo, 'Carlos');
   await host.locator('.winner').waitFor();
+  await host.getByText('Pablo bebe 1 trago').waitFor();
+  await pablo.getByText('¡Te toca!').waitFor();
   await shot(host, '07-resultados');
 
   // Recargar a mitad de partida devuelve al mismo sitio.

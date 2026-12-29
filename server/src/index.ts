@@ -12,7 +12,7 @@ app.server.listen(config.port, () => {
     .filter((n) => n && n.family === 'IPv4' && !n.internal)
     .map((n) => n!.address);
   const built = existsSync(config.clientDir);
-  console.log(`\n  Dedazo escuchando en http://localhost:${config.port}`);
+  console.log(`\n  Fábrica de Verdes escuchando en http://localhost:${config.port}`);
   if (built) lan.forEach((ip) => console.log(`  Móviles en tu Wi-Fi:  http://${ip}:${config.port}`));
   else console.log('  (API y tiempo real; la web la sirve Vite en el puerto 5173)');
   console.log('');

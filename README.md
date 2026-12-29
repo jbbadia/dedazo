@@ -1,6 +1,6 @@
-# Dedazo 👉 — ¿Quién es más probable que…?
+# Fábrica de Verdes 🍻 — ¿Quién es más probable que…?
 
-Juego multijugador en tiempo real para jugar con amigos desde el móvil: sala privada con código y contraseña, preguntas escritas por los propios jugadores, votación secreta y resumen final.
+Juego multijugador en tiempo real para jugar con amigos desde el móvil: sala privada con código y contraseña, preguntas escritas por los propios jugadores, votación secreta, resumen final y modo bebida (bebe quien salga elegido; se puede desactivar).
 
 ## Jugar fuera de casa
 

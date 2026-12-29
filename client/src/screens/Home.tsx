@@ -51,7 +51,7 @@ export function Home({ send, online }: { send: Send; online: boolean }) {
         <h1>
           ¿Quién es <mark>más probable</mark> que…?
         </h1>
-        <p className="muted">Escribid las preguntas, votad en secreto y descubrid a quién señalan todos.</p>
+        <p className="muted">Escribid las preguntas, votad en secreto y que beba quien salga 🍻</p>
       </header>
 
       <section className="card">

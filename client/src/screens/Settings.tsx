@@ -10,7 +10,7 @@ export function Settings({ state, send }: { state: Snapshot; send: Send }) {
   const amHost = state.meId === state.hostId;
   const update = (patch: Partial<RoomSettings>) => send('settings:update', patch);
 
-  const toggle = (key: 'allowSelfVote' | 'showWhoVoted' | 'allowRejoin', title: string, help: string) => (
+  const toggle = (key: 'allowSelfVote' | 'showWhoVoted' | 'allowRejoin' | 'drinkMode', title: string, help: string) => (
     <label className="setting">
       <span>
         <strong>{title}</strong>
@@ -20,7 +20,7 @@ export function Settings({ state, send }: { state: Snapshot; send: Send }) {
     </label>
   );
 
-  const select = (key: 'minQuestions' | 'maxPlayers' | 'voteTimeLimit', title: string, help: string, values: number[], format: (v: number) => string = String) => (
+  const select = (key: 'minQuestions' | 'maxPlayers' | 'voteTimeLimit' | 'sips', title: string, help: string, values: number[], format: (v: number) => string = String) => (
     <label className="setting">
       <span>
         <strong>{title}</strong>
@@ -38,6 +38,8 @@ export function Settings({ state, send }: { state: Snapshot; send: Send }) {
     <>
       <h2>Ajustes de la sala</h2>
       {!amHost && <p className="muted small">Solo el administrador puede cambiarlos.</p>}
+      {toggle('drinkMode', '🍻 Modo bebida', 'Bebe quien salga elegido.')}
+      {s.drinkMode && select('sips', 'Tragos por ronda', 'Para cada persona elegida.', range(LIMITS.sipsRange))}
       {toggle('allowSelfVote', 'Voto a uno mismo', 'Permite señalarte a ti.')}
       {toggle('showWhoVoted', 'Mostrar quién ha votado', 'Nunca se revela a quién.')}
       {toggle('allowRejoin', 'Salir y volver a entrar', 'Un corte de conexión siempre se recupera.')}

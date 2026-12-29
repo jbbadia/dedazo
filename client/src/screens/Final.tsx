@@ -2,6 +2,7 @@ import { QUESTION_PREFIX } from '../../../shared/constants.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { Confetti } from '../components/Confetti.tsx';
 import { Logo } from '../components/Logo.tsx';
+import { sipsLabel } from '../lib/drinks.ts';
 import type { Send, Snapshot } from '../net/useGame.ts';
 import { percent, votesLabel } from './Results.tsx';
 
@@ -30,7 +31,7 @@ export function Final({ state, send }: { state: Snapshot; send: Send }) {
         <h1>¡Se acabó!</h1>
         {top.length > 0 ? (
           <>
-            <p className="muted">{top.length > 1 ? 'Los más señalados de la noche' : 'El dedo favorito de la noche'}</p>
+            <p className="muted">{top.length > 1 ? 'Lo más verde de la noche (empate)' : 'Lo más verde de la noche'}</p>
             <div className="winner-row">
               {top.map((s) => (
                 <div className="winner" key={s.playerId}>
@@ -90,7 +91,10 @@ export function Final({ state, send }: { state: Snapshot; send: Send }) {
               <div>
                 <div className="ranking-line">
                   <strong>{s.nickname}{s.status !== 'active' && <em> (se fue)</em>}</strong>
-                  <span>{votesLabel(s.votes)} · {s.roundsWon} 👑</span>
+                  <span>
+                    {votesLabel(s.votes)} · {s.roundsWon} 👑
+                    {state.settings.drinkMode && ` · ${sipsLabel(s.roundsWon * state.settings.sips)} 🍻`}
+                  </span>
                 </div>
                 <div className="bar"><div style={{ width: `${(s.votes / max) * 100}%` }} /></div>
               </div>

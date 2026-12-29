@@ -280,6 +280,10 @@ describe('partida en tiempo real', () => {
     const [host, pablo, marcos] = players as [Client, Client, Client];
     await host.ok('settings:update', { allowSelfVote: true, showWhoVoted: false, allowRejoin: false, minQuestions: 1 });
     await host.refused('settings:update', { minQuestions: 99 }, 'INVALID');
+    await host.refused('settings:update', { sips: 50 }, 'INVALID');
+    assert.equal(host.state.settings.drinkMode, true);
+    await host.ok('settings:update', { sips: 3 });
+    await pablo.until((s) => s.settings.sips === 3);
     await writeQuestions(players, 1);
     await startGame(players);
     const round = host.state.round!;

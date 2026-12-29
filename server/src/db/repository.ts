@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { DEFAULT_SETTINGS } from '../../../shared/constants.ts';
 import type { Phase, PlayerStatus, RoomSettings, RoundResult } from '../../../shared/types.ts';
 
 export interface Room {
@@ -50,7 +51,7 @@ const toRoom = (r: Row): Room => ({
   hostId: r.host_id,
   phase: r.phase,
   paused: r.paused === 1,
-  settings: JSON.parse(r.settings),
+  settings: { ...DEFAULT_SETTINGS, ...JSON.parse(r.settings) },
   currentRound: r.current_round,
   deadline: r.deadline,
   remainingMs: r.remaining_ms,

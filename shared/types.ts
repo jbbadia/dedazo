@@ -9,6 +9,9 @@ export interface RoomSettings {
   voteTimeLimit: number;
   showWhoVoted: boolean;
   allowRejoin: boolean;
+  /** Quien sale elegido en una ronda bebe. */
+  drinkMode: boolean;
+  sips: number;
 }
 
 export interface PlayerView {

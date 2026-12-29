@@ -151,7 +151,7 @@ export class GameService {
       const input = (patch ?? {}) as Record<string, unknown>;
       const next: RoomSettings = { ...room.settings };
 
-      for (const key of ['allowSelfVote', 'showWhoVoted', 'allowRejoin'] as const) {
+      for (const key of ['allowSelfVote', 'showWhoVoted', 'allowRejoin', 'drinkMode'] as const) {
         if (input[key] === undefined) continue;
         if (typeof input[key] !== 'boolean') fail('INVALID', 'Ajuste no válido.');
         next[key] = input[key] as boolean;
@@ -171,6 +171,7 @@ export class GameService {
       if (input.voteTimeLimit !== undefined) {
         next.voteTimeLimit = input.voteTimeLimit === 0 ? 0 : integer(input.voteTimeLimit, LIMITS.voteTimeRange, 'Segundos para votar');
       }
+      if (input.sips !== undefined) next.sips = integer(input.sips, LIMITS.sipsRange, 'Tragos');
       room.settings = next;
       this.repo.saveRoom(room);
     });

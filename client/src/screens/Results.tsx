@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { RoundView } from '../../../shared/types.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { Confetti } from '../components/Confetti.tsx';
+import { drinkOrder } from '../lib/drinks.ts';
 import type { Send, Snapshot } from '../net/useGame.ts';
 
 export const percent = (value: number) => `${value.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`;
@@ -57,6 +58,13 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
           </>
         )}
       </section>
+
+      {state.settings.drinkMode && winners.length > 0 && (
+        <p className={`drink ${result.winnerIds.includes(state.meId) ? 'me' : ''}`}>
+          {result.winnerIds.includes(state.meId) && <strong>¡Te toca! </strong>}
+          🍻 {drinkOrder(winners.map((w) => w.nickname), state.settings.sips)}
+        </p>
+      )}
 
       <ol className="ranking">
         {result.ranking.map((r, i) => (
