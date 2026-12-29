@@ -54,6 +54,12 @@ const MIGRATIONS = [
     PRIMARY KEY (round_id, voter_id)
   );
   `,
+  `
+  ALTER TABLE players ADD COLUMN power TEXT;
+  ALTER TABLE players ADD COLUMN power_used INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE players ADD COLUMN drinks INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE rooms ADD COLUMN fx TEXT;
+  `,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

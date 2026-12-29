@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_SETTINGS, LIMITS } from '../../../shared/constants.ts';
-import type { RoomSettings, Session } from '../../../shared/types.ts';
+import { BUTTON_MS, DEFAULT_SETTINGS, LIMITS } from '../../../shared/constants.ts';
+import type { PowerEvent, PowerKind, RoomSettings, Session } from '../../../shared/types.ts';
 import { comparisonKey, normalizeAccess, validateNickname, validateQuestion } from '../../../shared/validation.ts';
 import type { Config } from '../config.ts';
-import type { Player, Repository, Room, Round } from '../db/repository.ts';
+import { noEffects, type Player, type Repository, type Room, type Round } from '../db/repository.ts';
 import type { Presence } from '../realtime/presence.ts';
 import { hashToken, newToken, randomAccessKey, safeEqual } from '../security/crypto.ts';
 import { fail } from './errors.ts';
@@ -61,6 +61,7 @@ export class GameService {
         currentRound: 0,
         deadline: null,
         remainingMs: null,
+        fx: noEffects(),
       };
       this.repo.insertRoom(room);
       return this.addPlayer(room, name, [], hostId);
@@ -151,7 +152,7 @@ export class GameService {
       const input = (patch ?? {}) as Record<string, unknown>;
       const next: RoomSettings = { ...room.settings };
 
-      for (const key of ['allowSelfVote', 'showWhoVoted', 'allowRejoin', 'drinkMode'] as const) {
+      for (const key of ['allowSelfVote', 'showWhoVoted', 'allowRejoin', 'drinkMode', 'powers'] as const) {
         if (input[key] === undefined) continue;
         if (typeof input[key] !== 'boolean') fail('INVALID', 'Ajuste no válido.');
         next[key] = input[key] as boolean;
@@ -236,6 +237,7 @@ export class GameService {
       const active = new Set(players.filter((p) => p.status === 'active').map((p) => p.id));
       const pool = this.repo.questions(room.id).filter((q) => active.has(q.authorId));
       this.repo.deleteRounds(room.id);
+      this.dealPowers(room, players.filter((p) => active.has(p.id)));
       shuffle(pool).forEach((q, i) => this.repo.insertRound(randomUUID(), room.id, i + 1, q.id));
       this.openRound(room, 1);
     });
@@ -274,6 +276,7 @@ export class GameService {
       // Exigir el id de la ronda evita que un doble toque se salte una pregunta.
       this.currentRound(room, roundId);
       if (room.phase !== 'results') fail('INVALID', 'La ronda todavía no ha terminado.');
+      if (this.buttonRunning(room)) fail('BUSY', 'Esperad a que termine el botón.');
       if (room.paused) fail('PAUSED', 'Reanuda la partida primero.');
       if (room.currentRound >= this.repo.roundCount(room.id)) this.finish(room);
       else this.openRound(room, room.currentRound + 1);
@@ -285,6 +288,8 @@ export class GameService {
       this.requirePlaying(room);
       if (room.paused) return;
       room.paused = true;
+      // Pausar anula un botón a medias: nadie pierde.
+      if (this.buttonRunning(room)) room.fx.event = null;
       room.remainingMs = room.deadline === null ? null : Math.max(0, room.deadline - this.now());
       room.deadline = null;
       this.repo.saveRoom(room);
@@ -317,8 +322,94 @@ export class GameService {
       this.repo.deleteAllQuestions(room.id);
       room.phase = 'lobby';
       room.currentRound = 0;
+      room.fx = noEffects();
       this.repo.saveRoom(room);
     });
+  }
+
+  // ───────────── Poderes ─────────────
+
+  usePower(playerId: string, targetId: unknown): string {
+    return this.command(playerId, ({ room, player }) => {
+      this.requirePlaying(room);
+      if (room.paused) fail('PAUSED', 'La partida está en pausa.');
+      const kind = player.power;
+      if (!kind || !room.settings.drinkMode || !room.settings.powers) return fail('NO_POWER', 'No tienes ningún poder.');
+      if (player.powerUsed) fail('POWER_USED', 'Ya has gastado tu poder.');
+      if (this.buttonRunning(room)) fail('BUSY', 'Esperad a que termine el botón.');
+      if ((kind === 'shield' || kind === 'double') && room.phase !== 'voting') {
+        fail('WRONG_MOMENT', 'Este poder se usa mientras se vota.');
+      }
+      if (kind === 'double' && room.fx.double) fail('BUSY', 'Esta ronda ya es doble.');
+
+      const { sips } = room.settings;
+      const now = this.now();
+      const event = (patch: Partial<PowerEvent> & Pick<PowerEvent, 'kind'>): PowerEvent => ({
+        id: randomUUID(), actorId: player.id, targetId: null, blocked: false, sips,
+        participantIds: [], tappedIds: [], loserIds: null, endsAt: now, createdAt: now, ...patch,
+      });
+
+      if (kind === 'shield') {
+        room.fx.shields.push(player.id); // secreto hasta que se ven los resultados
+      } else if (kind === 'double') {
+        room.fx.double = true;
+        room.fx.event = event({ kind });
+      } else if (kind === 'order') {
+        const target = typeof targetId === 'string' ? this.repo.playerById(targetId) : undefined;
+        if (!target || target.roomId !== room.id || target.status !== 'active' || target.id === player.id) {
+          return fail('INVALID_TARGET', 'Elige a otra persona.');
+        }
+        const blocked = room.fx.shields.includes(target.id);
+        if (!blocked) this.repo.addDrinks(target.id, sips);
+        room.fx.event = event({ kind, targetId: target.id, blocked });
+      } else {
+        const participantIds = this.activePlayers(room.id)
+          .filter((p) => p.id !== player.id && this.presence.isConnected(p.id))
+          .map((p) => p.id);
+        if (!participantIds.length) fail('NOBODY', 'No hay nadie conectado para pulsar.');
+        room.fx.event = event({ kind, participantIds, endsAt: now + BUTTON_MS });
+        // El botón no se come el tiempo de votación.
+        if (room.deadline !== null) room.deadline += BUTTON_MS;
+      }
+      this.repo.spendPower(player.id);
+      this.repo.saveRoom(room);
+    });
+  }
+
+  tapButton(playerId: string, eventId: unknown): string {
+    return this.command(playerId, ({ room, player }) => {
+      const event = room.fx.event;
+      if (!event || event.id !== eventId || !this.buttonRunning(room)) return fail('TOO_LATE', 'El botón ya se ha cerrado.');
+      if (room.paused) fail('PAUSED', 'La partida está en pausa.');
+      if (!event.participantIds.includes(player.id) || event.tappedIds.includes(player.id)) return;
+      event.tappedIds.push(player.id);
+      this.repo.saveRoom(room);
+      this.resolveButton(room);
+    });
+  }
+
+  private buttonRunning(room: Room): boolean {
+    return room.fx.event?.kind === 'button' && room.fx.event.loserIds === null;
+  }
+
+  /** Pierde quien pulsa el último o, si se acaba el tiempo, quienes no han pulsado. */
+  private resolveButton(room: Room): boolean {
+    const event = room.fx.event;
+    if (!event || !this.buttonRunning(room) || room.paused) return false;
+    const stillHere = new Set(this.activePlayers(room.id).map((p) => p.id));
+    const missing = event.participantIds.filter((id) => stillHere.has(id) && !event.tappedIds.includes(id));
+    if (missing.length && this.now() < event.endsAt) return false;
+    event.loserIds = missing.length ? missing : event.tappedIds.slice(-1);
+    event.createdAt = this.now();
+    for (const id of event.loserIds) this.repo.addDrinks(id, event.sips);
+    this.repo.saveRoom(room);
+    return true;
+  }
+
+  private dealPowers(room: Room, players: Player[]): void {
+    const enabled = room.settings.drinkMode && room.settings.powers;
+    const kinds: PowerKind[] = shuffle<PowerKind>(['button', 'order', 'shield', 'double']);
+    shuffle(players).forEach((p, i) => this.repo.dealPower(p.id, enabled ? kinds[i % kinds.length]! : null));
   }
 
   // ───────────── Mantenimiento ─────────────
@@ -334,9 +425,10 @@ export class GameService {
       this.repo.transaction(() => {
         const room = this.repo.roomById(id);
         if (!room) return false;
+        const pressed = this.resolveButton(room);
         const closed = this.closeIfComplete(room);
         const moved = this.transferAbsentHost(room);
-        return closed || moved;
+        return pressed || closed || moved;
       }),
     );
   }
@@ -428,6 +520,7 @@ export class GameService {
     room.currentRound = position;
     room.deadline = voteTimeLimit ? this.now() + voteTimeLimit * 1000 : null;
     room.remainingMs = null;
+    room.fx = noEffects();
     this.repo.saveRoom(room);
   }
 
@@ -451,7 +544,11 @@ export class GameService {
   private close(room: Room): void {
     const round = this.repo.roundAt(room.id, room.currentRound)!;
     const votes = this.repo.votes(round.id);
-    this.repo.saveResult(round.id, tally(this.activePlayers(room.id), votes.map((v) => v.targetId)));
+    const result = tally(this.activePlayers(room.id), votes.map((v) => v.targetId));
+    const sips = room.settings.drinkMode ? room.settings.sips * (room.fx.double ? 2 : 1) : 0;
+    const shieldedIds = result.winnerIds.filter((id) => room.fx.shields.includes(id));
+    for (const id of result.winnerIds) if (!shieldedIds.includes(id)) this.repo.addDrinks(id, sips);
+    this.repo.saveResult(round.id, { ...result, sips, shieldedIds });
     room.phase = 'results';
     room.deadline = null;
     room.remainingMs = null;
@@ -459,6 +556,7 @@ export class GameService {
   }
 
   private finish(room: Room): void {
+    room.fx = noEffects();
     room.phase = 'finished';
     room.paused = false;
     room.deadline = null;

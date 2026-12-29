@@ -43,6 +43,13 @@ export function buildStates(
 
   const round = roundContext(repo, room, active, now);
 
+  const playing = room.phase === 'voting' || room.phase === 'results';
+  const powersOn = playing && room.settings.drinkMode && room.settings.powers;
+  const { event } = room.fx;
+  const eventView = playing && event
+    ? { ...event, remainingMs: Math.max(0, event.endsAt - now), ageMs: Math.max(0, now - event.createdAt) }
+    : null;
+
   for (const me of active) {
     states.set(me.id, {
       code: room.code,
@@ -57,6 +64,10 @@ export function buildStates(
         room.phase === 'lobby'
           ? questions.filter((q) => q.authorId === me.id).map(({ id, text }) => ({ id, text }))
           : [],
+      myPower: powersOn && me.power ? { kind: me.power, used: me.powerUsed === true } : null,
+      myShield: room.fx.shields.includes(me.id),
+      doubleRound: playing && room.fx.double,
+      event: eventView,
       totalQuestions: questions.filter((q) => activeIds.has(q.authorId)).length,
       startBlockers,
       round: round && round(me),

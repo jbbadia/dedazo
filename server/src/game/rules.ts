@@ -43,7 +43,7 @@ export function tally(candidates: Candidate[], targetIds: string[]): RoundResult
 }
 
 export function finalStats(
-  players: (Candidate & { status: PlayerStatus })[],
+  players: (Candidate & { status: PlayerStatus; drinks?: number })[],
   rounds: { position: number; text: string; result: RoundResult | null }[],
   roundsPlanned: number,
 ): FinalStats {
@@ -76,6 +76,7 @@ export function finalStats(
       status: p.status,
       votes: votes.get(p.id) ?? 0,
       roundsWon: wins.get(p.id) ?? 0,
+      drinks: p.drinks ?? 0,
     }))
     .sort((a, b) => b.votes - a.votes || b.roundsWon - a.roundsWon || a.nickname.localeCompare(b.nickname, 'es'));
 

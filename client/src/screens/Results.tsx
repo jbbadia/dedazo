@@ -15,6 +15,10 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
   const result = round.result!;
   const winners = result.ranking.filter((r) => result.winnerIds.includes(r.playerId));
   const amHost = state.meId === state.hostId;
+  // Los valores por defecto cubren un servidor sin actualizar.
+  const sips = result.sips ?? (state.settings.drinkMode ? state.settings.sips : 0);
+  const shielded = result.shieldedIds ?? [];
+  const drinkers = winners.filter((w) => !shielded.includes(w.playerId));
   const last = round.number === round.total;
 
   useEffect(() => {
@@ -63,12 +67,15 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
         )}
       </section>
 
-      {state.settings.drinkMode && winners.length > 0 && (
-        <p className={`drink ${result.winnerIds.includes(state.meId) ? 'me' : ''}`}>
-          {result.winnerIds.includes(state.meId) && <strong>¡Te toca! </strong>}
-          🐾 Orden de Rocío: {drinkOrder(winners.map((w) => w.nickname), state.settings.sips)}
+      {sips > 0 && drinkers.length > 0 && (
+        <p className={`drink ${drinkers.some((d) => d.playerId === state.meId) ? 'me' : ''}`}>
+          {drinkers.some((d) => d.playerId === state.meId) && <strong>¡Te toca! </strong>}
+          🐾 Orden de Rocío: {drinkOrder(drinkers.map((w) => w.nickname), sips)}
         </p>
       )}
+      {sips > 0 && winners.filter((w) => shielded.includes(w.playerId)).map((w) => (
+        <p className="drink" key={w.playerId}>🛡️ {w.nickname} tenía escudo y se libra</p>
+      ))}
 
       {state.settings.drinkMode && round.number % 5 === 0 && (
         <div className="drink toast-rocio">

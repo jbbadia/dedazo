@@ -7,6 +7,7 @@ import { ConfirmButton, Modal } from '../components/Modal.tsx';
 import { PlayerList } from '../components/PlayerList.tsx';
 import { preloadRocio, Rocio } from '../components/Rocio.tsx';
 import type { Send, Snapshot } from '../net/useGame.ts';
+import { PowerCard, PowerOverlay } from './Powers.tsx';
 import { Results } from './Results.tsx';
 
 export function Game({ state, send }: { state: Snapshot; send: Send }) {
@@ -35,11 +36,16 @@ export function Game({ state, send }: { state: Snapshot; send: Send }) {
         <h1>…{round.text}?</h1>
       </section>
 
+      {state.doubleRound && <p className="double-tag">✖️2 Ronda doble</p>}
+      <PowerCard state={state} send={send} />
+
       {state.phase === 'voting' ? (
         <Voting key={round.id} state={state} round={round} send={send} />
       ) : (
         <Results key={round.id} state={state} round={round} send={send} />
       )}
+
+      <PowerOverlay state={state} send={send} />
 
       {state.paused && (
         <div className="paused" role="status">

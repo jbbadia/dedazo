@@ -12,6 +12,32 @@ export interface RoomSettings {
   /** Quien sale elegido en una ronda bebe. */
   drinkMode: boolean;
   sips: number;
+  /** Poder secreto de un uso para cada jugador (requiere modo bebida). */
+  powers: boolean;
+}
+
+export type PowerKind = 'button' | 'order' | 'shield' | 'double';
+
+/** Algo que acaba de pasar y ven todos: un poder activado. */
+export interface PowerEvent {
+  id: string;
+  kind: 'button' | 'order' | 'double';
+  actorId: string;
+  targetId: string | null;
+  /** La orden rebotó en un escudo. */
+  blocked: boolean;
+  sips: number;
+  /** Solo botón: quién tiene que pulsar, quién ha pulsado y quién pierde (null mientras dura). */
+  participantIds: string[];
+  tappedIds: string[];
+  loserIds: string[] | null;
+  endsAt: number;
+  createdAt: number;
+}
+
+export interface PowerEventView extends PowerEvent {
+  remainingMs: number;
+  ageMs: number;
 }
 
 export interface PlayerView {
@@ -42,6 +68,9 @@ export interface RoundResult {
   totalVotes: number;
   winnerIds: string[];
   ranking: RankingEntry[];
+  /** Tragos para cada elegido (0 sin modo bebida). */
+  sips?: number;
+  shieldedIds?: string[];
 }
 
 export interface RoundView {
@@ -67,6 +96,7 @@ export interface Standing {
   status: PlayerStatus;
   votes: number;
   roundsWon: number;
+  drinks: number;
 }
 
 export interface RoundSummary {
@@ -103,6 +133,11 @@ export interface RoomState {
   hostId: string;
   players: PlayerView[];
   myQuestions: OwnQuestion[];
+  myPower: { kind: PowerKind; used: boolean } | null;
+  /** Escudo activo en esta ronda (solo lo sabe su dueño). */
+  myShield: boolean;
+  doubleRound: boolean;
+  event: PowerEventView | null;
   totalQuestions: number;
   startBlockers: string[];
   round: RoundView | null;
@@ -131,6 +166,8 @@ export interface ClientToServerEvents {
   'password:regenerate': (p: {}, ack: (r: Ack) => void) => void;
   'player:kick': (p: { playerId: string }, ack: (r: Ack) => void) => void;
   'game:start': (p: {}, ack: (r: Ack) => void) => void;
+  'power:use': (p: { targetId?: string }, ack: (r: Ack) => void) => void;
+  'button:tap': (p: { eventId: string }, ack: (r: Ack) => void) => void;
   'vote:cast': (p: { roundId: string; targetId: string }, ack: (r: Ack) => void) => void;
   'round:close': (p: { roundId: string }, ack: (r: Ack) => void) => void;
   'round:next': (p: { roundId: string }, ack: (r: Ack) => void) => void;

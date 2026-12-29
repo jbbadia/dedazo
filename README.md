@@ -2,6 +2,8 @@
 
 Juego multijugador en tiempo real para jugar con amigos desde el móvil: sala privada con código y contraseña, preguntas escritas por los propios jugadores, votación secreta, resumen final y modo bebida (bebe quien salga elegido; se puede desactivar). Con Rocío al mando: olfatea al culpable y cada 5 rondas hay brindis en su honor.
 
+**Poderes secretos** (un uso por partida): 🚨 botón de emergencia (el último en pulsar bebe), 👉 la orden (eliges quién bebe), 🛡️ escudo y ✖️2 ronda doble.
+
 ## Jugar fuera de casa
 
 [![Publicar en Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/jbbadia/dedazo)

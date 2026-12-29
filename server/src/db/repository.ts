@@ -1,8 +1,18 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { DEFAULT_SETTINGS } from '../../../shared/constants.ts';
-import type { Phase, PlayerStatus, RoomSettings, RoundResult } from '../../../shared/types.ts';
+import type { Phase, PlayerStatus, PowerEvent, PowerKind, RoomSettings, RoundResult } from '../../../shared/types.ts';
+
+/** Efectos de los poderes en la ronda actual. */
+export interface RoundEffects {
+  double: boolean;
+  shields: string[];
+  event: PowerEvent | null;
+}
+
+export const noEffects = (): RoundEffects => ({ double: false, shields: [], event: null });
 
 export interface Room {
+  fx: RoundEffects;
   id: string;
   code: string;
   password: string;
@@ -22,6 +32,9 @@ export interface Player {
   nicknameKey: string;
   avatar: number;
   status: PlayerStatus;
+  power?: PowerKind | null;
+  powerUsed?: boolean;
+  drinks?: number;
 }
 
 export interface Question {
@@ -55,6 +68,7 @@ const toRoom = (r: Row): Room => ({
   currentRound: r.current_round,
   deadline: r.deadline,
   remainingMs: r.remaining_ms,
+  fx: r.fx ? JSON.parse(r.fx) : noEffects(),
 });
 
 const toPlayer = (r: Row): Player => ({
@@ -64,6 +78,9 @@ const toPlayer = (r: Row): Player => ({
   nicknameKey: r.nickname_key,
   avatar: r.avatar,
   status: r.status,
+  power: r.power,
+  powerUsed: r.power_used === 1,
+  drinks: r.drinks,
 });
 
 const toRound = (r: Row): Round => ({
@@ -113,9 +130,9 @@ export class Repository {
   saveRoom(room: Room): void {
     this.run(
       `UPDATE rooms SET password=?, host_id=?, phase=?, paused=?, settings=?, current_round=?, deadline=?,
-       remaining_ms=?, updated_at=? WHERE id=?`,
+       remaining_ms=?, fx=?, updated_at=? WHERE id=?`,
       room.password, room.hostId, room.phase, room.paused ? 1 : 0, JSON.stringify(room.settings),
-      room.currentRound, room.deadline, room.remainingMs, Date.now(), room.id,
+      room.currentRound, room.deadline, room.remainingMs, JSON.stringify(room.fx), Date.now(), room.id,
     );
   }
   roomById(id: string): Room | undefined {
@@ -162,6 +179,17 @@ export class Repository {
   }
   reactivatePlayer(id: string, tokenHash: string): void {
     this.run("UPDATE players SET status='active', token_hash=? WHERE id=?", tokenHash, id);
+  }
+
+  // Poderes y tragos
+  dealPower(id: string, power: PowerKind | null): void {
+    this.run('UPDATE players SET power=?, power_used=0, drinks=0 WHERE id=?', power, id);
+  }
+  spendPower(id: string): void {
+    this.run('UPDATE players SET power_used=1 WHERE id=?', id);
+  }
+  addDrinks(id: string, sips: number): void {
+    this.run('UPDATE players SET drinks=drinks+? WHERE id=?', sips, id);
   }
 
   // Preguntas

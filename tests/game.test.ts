@@ -297,6 +297,62 @@ describe('partida en tiempo real', () => {
     await again.refused('room:join', { code: host.state.code, password: host.state.password, nickname: 'Marcos' }, 'NICKNAME_TAKEN');
   });
 
+  test('poderes: un uso, secretos, y los tragos los cuenta el servidor', async () => {
+    const players = await room(['Carlos', 'Pablo', 'Marcos', 'Lucía']);
+    await writeQuestions(players);
+    await startGame(players);
+    const by = async (kind: string) => {
+      for (const p of players) await p.until((s) => s.myPower);
+      return players.find((p) => p.state.myPower!.kind === kind)!;
+    };
+    const [shield, double, order, button] = [await by('shield'), await by('double'), await by('order'), await by('button')];
+    const others = (me: Client) => players.filter((p) => p !== me);
+
+    await shield.ok('power:use');
+    await shield.refused('power:use', {}, 'POWER_USED');
+    await double.ok('power:use');
+    await order.until((s) => s.doubleRound && s.event?.kind === 'double');
+    assert.equal(order.state.myShield, false, 'el escudo es secreto');
+
+    await order.refused('power:use', { targetId: order.id() }, 'INVALID_TARGET');
+    await order.ok('power:use', { targetId: shield.id() });
+    await button.until((s) => s.event?.kind === 'order' && s.event.blocked);
+
+    await button.ok('power:use');
+    const clickers = others(button);
+    const eventId = (await clickers[0]!.until((s) => s.event?.kind === 'button')).event!.id;
+    await button.refused('vote:cast', { roundId: 'x', targetId: 'y' }, 'STALE_ROUND');
+    for (const p of clickers) await p.ok('button:tap', { eventId });
+    const loser = clickers.at(-1)!;
+    await button.until((s) => s.event?.loserIds?.[0] === loser.id());
+    await clickers[0]!.refused('button:tap', { eventId }, 'TOO_LATE');
+
+    // Todos señalan a quien lleva escudo: no bebe aunque salga.
+    const round = shield.state.round!;
+    for (const p of others(shield)) await p.ok('vote:cast', { roundId: round.id, targetId: shield.id() });
+    await shield.ok('vote:cast', { roundId: round.id, targetId: order.id() });
+    const results = await shield.until((s) => s.phase === 'results');
+    assert.deepEqual(results.round!.result!.shieldedIds, [shield.id()]);
+    assert.equal(results.round!.result!.sips, 2);
+
+    await players[0]!.ok('game:end');
+    const final = (await shield.until((s) => s.phase === 'finished')).final!;
+    const drinks = Object.fromEntries(final.standings.map((s) => [s.playerId, s.drinks]));
+    assert.equal(drinks[shield.id()], shield === loser ? 1 : 0);
+    assert.equal(drinks[loser.id()], 1);
+  });
+
+  test('botón de emergencia: quien no pulsa a tiempo bebe', async () => {
+    const players = await room(['Carlos', 'Pablo', 'Marcos', 'Lucía']);
+    await writeQuestions(players);
+    await startGame(players);
+    for (const p of players) await p.until((s) => s.myPower);
+    const button = players.find((p) => p.state.myPower!.kind === 'button')!;
+    await button.ok('power:use');
+    const state = await button.until((s) => s.event?.loserIds, 11_000);
+    assert.equal(state.event!.loserIds!.length, 3);
+  });
+
   test('la partida sobrevive a un reinicio del servidor', async () => {
     const players = await room();
     const [host, pablo] = players as [Client, Client, Client];

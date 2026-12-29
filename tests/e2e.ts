@@ -79,6 +79,10 @@ try {
     await page.getByRole('button', { name: `Señalar a ${target}` }).click();
   };
 
+  // Un poder en directo: se busca a quien le haya tocado algo que salte a todos.
+  for (const page of all) await page.locator('.power').waitFor();
+  await shot(host, '13-poder');
+
   await vote(host, 'Pablo');
   await marcos.locator('.candidate', { hasText: 'Pablo' }).click();
   await shot(marcos, '06-votacion');
@@ -94,6 +98,20 @@ try {
   await pablo.locator('.winner').waitFor();
 
   await host.getByRole('button', { name: 'Siguiente pregunta' }).click();
+  const names = await Promise.all(all.map((p) => p.locator('.power strong').innerText()));
+  const user = all.find((_, i) => names[i] === 'Botón de emergencia') ?? all.find((_, i) => names[i] === 'La orden');
+  if (user) {
+    await user.locator('.power').click();
+    const isButton = names[all.indexOf(user)] === 'Botón de emergencia';
+    await user.getByRole('button', { name: isButton ? '¡Usar ahora!' : /Que beba/ }).first().click();
+    const others = all.filter((p) => p !== user);
+    if (isButton) {
+      await others[0]!.locator('.big-red').waitFor();
+      await shot(others[0]!, '14-boton');
+      for (const page of others) await page.locator('.big-red').click();
+    }
+    for (const page of all) await page.getByRole('button', { name: 'Vale' }).click();
+  }
   await host.getByRole('button', { name: /Control/ }).click();
   await shot(host, '08-control');
   await host.getByRole('button', { name: /Pausar/ }).click();

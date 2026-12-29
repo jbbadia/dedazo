@@ -27,6 +27,17 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   allowRejoin: true,
   drinkMode: true,
   sips: 1,
+  powers: true,
 };
+
+/** Tiempo para pulsar el botón de emergencia. */
+export const BUTTON_MS = 8_000;
+
+export const POWERS = {
+  button: { icon: '🚨', name: 'Botón de emergencia', help: 'Salta a todos en pantalla: el último en pulsar bebe.' },
+  order: { icon: '👉', name: 'La orden', help: 'Eliges a alguien y bebe. Sin discusión.' },
+  shield: { icon: '🛡️', name: 'Escudo', help: 'Actívalo al votar: si sales elegido, no bebes.' },
+  double: { icon: '✖️2', name: 'Ronda doble', help: 'Actívalo al votar: quien salga bebe el doble.' },
+} as const;
 
 export const QUESTION_PREFIX = '¿Quién es más probable que';

@@ -96,7 +96,7 @@ export function Final({ state, send }: { state: Snapshot; send: Send }) {
                   <strong>{s.nickname}{s.status !== 'active' && <em> (se fue)</em>}</strong>
                   <span>
                     {votesLabel(s.votes)} · {s.roundsWon} 👑
-                    {state.settings.drinkMode && ` · ${sipsLabel(s.roundsWon * state.settings.sips)} 🍻`}
+                    {state.settings.drinkMode && ` · ${sipsLabel(s.drinks ?? 0)} 🍻`}
                   </span>
                 </div>
                 <div className="bar"><div style={{ width: `${(s.votes / max) * 100}%` }} /></div>
