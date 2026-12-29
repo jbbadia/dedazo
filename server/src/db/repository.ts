@@ -1,6 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { DEFAULT_SETTINGS } from '../../../shared/constants.ts';
-import type { Phase, PlayerStatus, PowerEvent, PowerKind, PowerState, PowerView, RandomEventKind, RoomSettings, RoundResult } from '../../../shared/types.ts';
+import type { Direction, MiniGameKind, Phase, PlayerStatus, PowerEvent, PowerKind, PowerState, PowerView, RandomEventKind, RoomSettings, RoundResult } from '../../../shared/types.ts';
 
 export interface Bomb {
   id: string;
@@ -15,8 +15,28 @@ export interface Bomb {
   resolvedAt: number;
 }
 
+export interface MiniGame {
+  id: string;
+  kind: MiniGameKind;
+  sips: number;
+  playerIds: string[];
+  endsAt: number;
+  loserIds: string[] | null;
+  resolvedAt: number;
+  holderId?: string;
+  pointerId?: string;
+  turn?: number;
+  picks?: Record<string, Direction>;
+  last?: { pointerId: string; point: Direction; look: Direction } | null;
+  startedAt?: Record<string, number>;
+  times?: Record<string, number>;
+}
+
 export interface Effects {
   // Solo duran la ronda actual
+  links: [string, string][];
+  seers: { playerId: string; targetId: string }[];
+  gamblers: string[];
   double: boolean;
   shields: string[];
   questions: string[];
@@ -24,6 +44,10 @@ export interface Effects {
   // Pasan de una ronda a otra
   traps: { playerId: string; roundId: string; ignore: string[] }[];
   chaos: number;
+  mirrors: string[];
+  gifts: Record<string, number>;
+  reverse: boolean;
+  game: MiniGame | null;
   pending: { kind: RandomEventKind; at: number } | null;
   lastEventRound: number;
   bomb: Bomb | null;
@@ -31,6 +55,8 @@ export interface Effects {
 
 export const noEffects = (): Effects => ({
   double: false, shields: [], questions: [], event: null,
+  links: [], seers: [], gamblers: [],
+  mirrors: [], gifts: {}, reverse: false, game: null,
   traps: [], chaos: 0, pending: null, lastEventRound: 0, bomb: null,
 });
 

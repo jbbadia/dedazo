@@ -19,7 +19,8 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
   const sips = result.sips ?? (state.settings.drinkMode ? state.settings.sips : 0);
   const shielded = result.shieldedIds ?? [];
   const nameOf = (id: string) => result.ranking.find((r) => r.playerId === id)?.nickname ?? 'alguien';
-  const drinkers = winners.filter((w) => !shielded.includes(w.playerId));
+  const chosen = result.drinkerIds ? result.ranking.filter((r) => result.drinkerIds!.includes(r.playerId)) : winners;
+  const drinkers = chosen.filter((w) => !shielded.includes(w.playerId));
   const last = round.number === round.total;
 
   useEffect(() => {
@@ -68,13 +69,14 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
         )}
       </section>
 
+      {result.reversed && <p className="double-tag">🙃 Mundo al revés: bebe quien menos votos tiene</p>}
       {sips > 0 && drinkers.length > 0 && (
         <p className={`drink ${drinkers.some((d) => d.playerId === state.meId) ? 'me' : ''}`}>
           {drinkers.some((d) => d.playerId === state.meId) && <strong>¡Te toca! </strong>}
           🐾 Orden de Rocío: {drinkOrder(drinkers.map((w) => w.nickname), sips)}
         </p>
       )}
-      {sips > 0 && winners.filter((w) => shielded.includes(w.playerId)).map((w) => (
+      {sips > 0 && chosen.filter((w) => shielded.includes(w.playerId)).map((w) => (
         <p className="drink" key={w.playerId}>🛡️ {w.nickname} tenía escudo y se libra</p>
       ))}
 
@@ -85,6 +87,9 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
         </div>
       )}
 
+      {result.notes?.map((note) => (
+        <p className="drink" key={note}>{note}</p>
+      ))}
       {result.trapped?.map((t) => (
         <p className={`drink ${t.voterId === state.meId ? 'me' : ''}`} key={t.voterId + t.trapperId}>
           🪤 {nameOf(t.voterId)} ha caído en la trampa de {nameOf(t.trapperId)} y bebe {sipsLabel(sips)}

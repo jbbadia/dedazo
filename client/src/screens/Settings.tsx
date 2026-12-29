@@ -1,6 +1,7 @@
 import { LIMITS } from '../../../shared/constants.ts';
 import type { RoomSettings } from '../../../shared/types.ts';
 import type { Send, Snapshot } from '../net/useGame.ts';
+import { TestSwitch } from './TestMode.tsx';
 
 const TIMES = [0, 15, 30, 45, 60, 90, 120];
 const range = ([min, max]: readonly [number, number]) => Array.from({ length: max - min + 1 }, (_, i) => min + i);
@@ -49,6 +50,7 @@ export function Settings({ state, send }: { state: Snapshot; send: Send }) {
       {select('minQuestions', 'Preguntas por jugador', 'Mínimo que escribe cada uno.', range(LIMITS.minQuestionsRange))}
       {select('maxPlayers', 'Máximo de jugadores', 'Tamaño de la sala.', range(LIMITS.maxPlayersRange))}
       {select('voteTimeLimit', 'Tiempo para votar', 'Al acabar se cierra la ronda.', TIMES, (v) => (v ? `${v} s` : 'Sin límite'))}
+      <TestSwitch state={state} send={send} />
     </>
   );
 }

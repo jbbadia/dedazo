@@ -18,9 +18,13 @@ export interface RoomSettings {
   powersPerPlayer: number;
   /** Eventos sorpresa al azar (requiere modo bebida). */
   events: boolean;
+  /** Solo se activa con contraseña: el administrador puede lanzar eventos y repartir poderes. */
+  testMode: boolean;
 }
 
-export type PowerKind = 'button' | 'order' | 'shield' | 'double' | 'trap' | 'question' | 'steal';
+export type PowerKind =
+  | 'button' | 'order' | 'shield' | 'double' | 'trap' | 'question' | 'steal'
+  | 'mirror' | 'soulmate' | 'seer' | 'gamble' | 'potato';
 /** 'robbed': te lo han quitado; 'missed': robaste a quien no guardaba ninguno. */
 export type PowerState = 'ready' | 'used' | 'robbed' | 'missed';
 
@@ -29,12 +33,42 @@ export interface PowerView {
   kind: PowerKind;
   state: PowerState;
 }
-export type RandomEventKind = 'favorite' | 'chaos' | 'bomb';
+export type RandomEventKind =
+  | 'favorite' | 'chaos' | 'bomb' | 'reverse' | 'bone' | 'shuffle' | 'prize' | 'duel' | 'toast' | 'clock';
+export type Direction = 'up' | 'down' | 'left' | 'right';
+export type MiniGameKind = 'potato' | 'bone' | 'duel' | 'clock';
+
+export interface MiniGameView {
+  id: string;
+  kind: MiniGameKind;
+  sips: number;
+  remainingMs: number;
+  ageMs: number;
+  /** null mientras se juega. */
+  loserIds: string[] | null;
+  potato?: { holderId: string };
+  duel?: {
+    playerIds: string[];
+    pointerId: string;
+    turn: number;
+    chosen: boolean;
+    last: { pointerId: string; point: Direction; look: Direction } | null;
+  };
+  clock?: {
+    started: boolean;
+    stopped: boolean;
+    stoppedCount: number;
+    total: number;
+    results: { playerId: string; ms: number | null }[] | null;
+  };
+}
 
 /** Algo que acaba de pasar y ven todos: un poder activado. */
 export interface PowerEvent {
   id: string;
-  kind: 'button' | 'order' | 'double' | 'favorite' | 'chaos';
+  kind: 'button' | 'order' | 'double' | 'favorite' | 'chaos' | 'notice';
+  /** Aviso ya redactado (solo 'notice'). */
+  text?: string;
   actorId: string;
   targetId: string | null;
   /** La orden rebotó en un escudo. */
@@ -99,6 +133,11 @@ export interface RoundResult {
   /** Tragos para cada elegido (0 sin modo bebida). */
   sips?: number;
   shieldedIds?: string[];
+  /** Quién bebe por la votación (puede ser la persona menos votada). */
+  drinkerIds?: string[];
+  reversed?: boolean;
+  /** Consecuencias de poderes, ya redactadas. */
+  notes?: string[];
   /** Quien ha caído en una trampa. */
   trapped?: { voterId: string; trapperId: string }[];
   /** Quien debe responder a la pregunta de otra persona. */
@@ -173,6 +212,10 @@ export interface RoomState {
   /** Preguntas que quedan con el caos activo. */
   chaosLeft: number;
   bomb: BombView | null;
+  game: MiniGameView | null;
+  /** Tragos que puedes repartir. */
+  myGifts: number;
+  myMirror: boolean;
   doubleRound: boolean;
   event: PowerEventView | null;
   totalQuestions: number;
@@ -205,6 +248,11 @@ export interface ClientToServerEvents {
   'game:start': (p: {}, ack: (r: Ack) => void) => void;
   'power:use': (p: { powerId: string; targetId?: string }, ack: (r: Ack) => void) => void;
   'button:tap': (p: { eventId: string }, ack: (r: Ack) => void) => void;
+  'game:act': (p: { gameId: string; value?: string }, ack: (r: Ack) => void) => void;
+  'test:mode': (p: { enabled: boolean; password?: string }, ack: (r: Ack) => void) => void;
+  'test:event': (p: { kind: RandomEventKind }, ack: (r: Ack) => void) => void;
+  'test:power': (p: { kind: PowerKind; playerId?: string }, ack: (r: Ack) => void) => void;
+  'gift:give': (p: { targetId: string }, ack: (r: Ack) => void) => void;
   'bomb:vote': (p: { bombId: string; targetId: string }, ack: (r: Ack) => void) => void;
   'vote:cast': (p: { roundId: string; targetId: string }, ack: (r: Ack) => void) => void;
   'round:close': (p: { roundId: string }, ack: (r: Ack) => void) => void;

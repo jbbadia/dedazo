@@ -32,7 +32,9 @@ export function PowerReveal({ state }: { state: Snapshot }) {
   const [seen, setSeen] = useState(() => seenPowers(state.code));
   const fresh = (state.myPowers ?? []).filter((p) => p.state === 'ready' && !seen.includes(p.id));
   // El botón y la bomba tienen prioridad sobre este aviso.
-  const alarm = (state.event?.kind === 'button' && state.event.loserIds === null) || (state.bomb && state.bomb.loserId === null);
+  const alarm = (state.event?.kind === 'button' && state.event.loserIds === null)
+    || (state.bomb && state.bomb.loserId === null)
+    || (state.game && state.game.loserIds === null);
   if (!fresh.length || alarm) return null;
 
   const close = () => {
@@ -79,9 +81,13 @@ export function PowerCard({ state, send }: { state: Snapshot; send: Send }) {
   const ready = mine.filter((p) => p.state === 'ready');
   const open: PowerView | undefined = ready.find((p) => p.id === openId);
   const tooLate = state.phase !== 'voting' || state.round?.myVote != null;
-  const needsTarget = open?.kind === 'order' || open?.kind === 'steal';
+  const verbs: Partial<Record<PowerView['kind'], string>> = {
+    order: 'Que beba', steal: 'Robar a', soulmate: 'Unirme a', seer: 'Saldrá', potato: 'Lanzar a',
+  };
+  const verb = open && verbs[open.kind];
   const notes = [
     state.myShield && '🛡️ Escudo activado para esta ronda.',
+    state.myMirror && '🪞 Tu espejo está listo.',
     state.myTrap && '🪤 Tu trampa está puesta.',
     state.myQuestion && '🎤 Ve pensando la pregunta para quien te vote.',
     ...mine.filter((p) => p.state === 'robbed').map((p) => `💸 Te han robado: ${POWERS[p.kind].name}.`),
@@ -115,11 +121,11 @@ export function PowerCard({ state, send }: { state: Snapshot; send: Send }) {
         <Modal title={`${POWERS[open.kind].icon} ${POWERS[open.kind].name}`} onClose={() => setOpenId(null)}>
           <p className="muted">{POWERS[open.kind].help} Solo se puede usar una vez. 🤫 Es secreto.</p>
           {tooLate && <p className="form-error">Los poderes se activan antes de votar: espera a la siguiente ronda.</p>}
-          {needsTarget ? (
+          {verb ? (
             <div className="stack">
-              {state.players.filter((p) => p.id !== state.meId).map((p) => (
+              {state.players.filter((p) => open.kind === 'seer' || p.id !== state.meId).map((p) => (
                 <button key={p.id} className="btn ghost" disabled={tooLate} onClick={() => use(p.id)}>
-                  {open.kind === 'order' ? 'Que beba' : 'Robar a'} {p.nickname}
+                  {verb} {p.nickname}
                 </button>
               ))}
             </div>
@@ -270,6 +276,7 @@ export function PowerOverlay({ state, send }: { state: Snapshot; send: Send }) {
         ) : (
           <>
             <Rocio pose="brindis" />
+            {event.kind === 'notice' && <h2>{event.text}</h2>}
             {event.kind === 'chaos' && (
               <>
                 <h2>🌪️ ¡Caos absoluto!</h2>

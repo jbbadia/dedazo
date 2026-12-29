@@ -31,6 +31,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   powers: true,
   powersPerPlayer: 0,
   events: true,
+  testMode: false,
 };
 
 /** Tiempo para pulsar el botón de emergencia. */
@@ -44,7 +45,33 @@ export const POWERS = {
   trap: { icon: '🪤', name: 'La trampa', help: 'Colocas una trampa secreta: la siguiente persona que te vote bebe.' },
   question: { icon: '🎤', name: 'Interrogatorio', help: 'Quien te vote en esta ronda tiene que responder a la pregunta que tú digas.' },
   steal: { icon: '💰', name: 'Robo', help: 'Elige a alguien y quédate con su poder, si todavía lo guarda.' },
+  mirror: { icon: '🪞', name: 'Espejo', help: 'La próxima orden de beber que te den rebota a quien te la dio.' },
+  soulmate: { icon: '🤝', name: 'Alma gemela', help: 'Eliges pareja: hasta el final de la ronda, si bebe uno, beben los dos.' },
+  seer: { icon: '🔮', name: 'Vidente', help: 'Apuestas quién saldrá. Si aciertas, repartes 2 tragos.' },
+  gamble: { icon: '🎯', name: 'Doble o nada', help: 'Apuestas que no saldrás: si aciertas repartes 2 tragos; si fallas bebes el doble.' },
+  potato: { icon: '🥔', name: 'Patata caliente', help: 'Lanzas un trago que se va pasando. Quien lo tenga a los 10 segundos, bebe.' },
 } as const;
+
+export const EVENTS = {
+  favorite: '🐶 Favorita de Rocío',
+  chaos: '🌪️ Caos absoluto',
+  bomb: '💣 Bomba sorpresa',
+  reverse: '🙃 Mundo al revés',
+  bone: '🦴 El hueso',
+  shuffle: '🚿 Hora del baño',
+  prize: '🎁 Premio de Rocío',
+  duel: '⚔️ Duelo',
+  toast: '🥂 Brindis general',
+  clock: '⏱️ Reloj ciego',
+} as const;
+
+export const POTATO_MS = 10_000;
+export const BONE_MS = 6_000;
+export const DUEL_TURN_MS = 10_000;
+export const DUEL_MAX_TURNS = 10;
+export const CLOCK_LIMIT_MS = 30_000;
+export const CLOCK_TARGET_MS = 10_000;
+export const GIFT_SIPS = 2;
 
 /** Reparto automático: uno por cada 8 preguntas de la partida, entre 2 y 5. */
 export const powersFor = (perPlayer: number, rounds: number): number =>

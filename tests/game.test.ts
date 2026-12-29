@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -20,7 +21,7 @@ let clients: Client[] = [];
 let run = 0;
 
 async function boot(overrides: Partial<Config> = {}) {
-  config = { ...loadConfig({}), databaseFile: join(dir, `${++run}.db`), accessPerMinute: 500, actionsPer5s: 500, eventChance: 0, voteGraceMs: 5_000, ...overrides };
+  config = { ...loadConfig({}), databaseFile: join(dir, `${++run}.db`), accessPerMinute: 500, actionsPer5s: 500, eventChance: 0, testPasswordHash: createHash('sha256').update('clave-de-prueba').digest('hex'), voteGraceMs: 5_000, ...overrides };
   await listen();
 }
 async function listen() {
@@ -492,6 +493,173 @@ describe('eventos sorpresa', () => {
     const state = await c.until((s) => s.bomb?.loserId);
     assert.equal(state.bomb!.loserId, b.id());
     await c.ok('vote:cast', { roundId: state.round!.id, targetId: a.id() });
+  });
+});
+
+describe('ideas aprobadas', () => {
+  afterEach(async () => {
+    clients.forEach((c) => c.socket.close());
+    clients = [];
+    await app.close();
+  });
+
+  async function table(overrides: Partial<Config> = {}) {
+    await boot(overrides);
+    const players = await room(['Carlos', 'Pablo', 'Marcos', 'Lucía']);
+    await writeQuestions(players);
+    await startGame(players);
+    return players as [Client, Client, Client, Client];
+  }
+  const voteAll = async (players: Client[], target: (voter: Client) => Client) => {
+    const roundId = players[0]!.state.round!.id;
+    for (const p of players) await p.ok('vote:cast', { roundId, targetId: target(p).id() });
+  };
+  const drinks = async (players: Client[]) => {
+    await players[0]!.ok('game:end');
+    const final = (await players[0]!.until((s) => s.phase === 'finished')).final!;
+    return players.map((p) => final.standings.find((s) => s.playerId === p.id())!.drinks);
+  };
+
+  test('modo test: solo el administrador y con contraseña', async () => {
+    const players = await table();
+    const [host, guest] = players;
+    await host.refused('test:event', { kind: 'toast' }, 'FORBIDDEN');
+    await guest.refused('test:mode', { enabled: true, password: 'clave-de-prueba' }, 'FORBIDDEN');
+    await host.refused('test:mode', { enabled: true, password: 'no-es' }, 'BAD_PASSWORD');
+    await host.refused('settings:update', { testMode: true }, 'GAME_STARTED');
+    await host.ok('test:mode', { enabled: true, password: 'clave-de-prueba' });
+    await guest.until((s) => s.settings.testMode);
+    await guest.refused('test:power', { kind: 'shield' }, 'FORBIDDEN');
+    await host.ok('test:power', { kind: 'shield' });
+    for (const p of players) await p.until((s) => s.myPowers.length === 3);
+    await host.ok('test:power', { kind: 'order', playerId: guest.id() });
+    await guest.until((s) => s.myPowers.length === 4);
+    await host.ok('test:event', { kind: 'chaos' });
+    await guest.until((s) => s.chaosLeft === 3);
+    await host.refused('test:event', { kind: 'nada' }, 'INVALID');
+    await host.ok('room:leave');
+    await guest.until((s) => s.hostId === guest.id() && !s.settings.testMode);
+  });
+
+  test('espejo y alma gemela', async () => {
+    const players = await table();
+    const [a, b, c, d] = players;
+    give([[a, 'mirror']]);
+    await useOk(a);
+    give([[b, 'order'], [c, 'soulmate']]);
+    await useOk(c, { targetId: d.id() });
+    await useOk(b, { targetId: a.id() });
+    await d.until((s) => s.event?.text?.includes('espejo'));
+    give([[d, 'order']]);
+    await useOk(d, { targetId: c.id() });
+    assert.deepEqual(await drinks(players), [0, 1, 1, 1]);
+  });
+
+  test('vidente, doble o nada y reparto de tragos', async () => {
+    const players = await table();
+    const [a, b, c, d] = players;
+    give([[a, 'seer'], [b, 'gamble'], [c, 'gamble']]);
+    await useOk(a, { targetId: c.id() });
+    await useOk(b);
+    await useOk(c);
+    await voteAll(players, (voter) => (voter === c ? a : c));
+    const state = await a.until((s) => s.phase === 'results' && s.myGifts === 2);
+    assert.equal(state.round!.result!.notes!.length, 3);
+    await b.until((s) => s.myGifts === 2);
+    await a.ok('gift:give', { targetId: d.id() });
+    await a.ok('gift:give', { targetId: d.id() });
+    await a.refused('gift:give', { targetId: d.id() }, 'NO_POWER');
+    assert.deepEqual(await drinks(players), [0, 0, 2, 2]);
+  });
+
+  test('patata caliente: se pasa y bebe quien la tiene al final', async () => {
+    const players = await table();
+    const [a, b, c] = players;
+    give([[a, 'potato']]);
+    await useOk(a, { targetId: b.id() });
+    const game = (await c.until((s) => s.game)).game!;
+    await c.refused('game:act', { gameId: game.id, value: a.id() }, 'FORBIDDEN');
+    await c.refused('vote:cast', { roundId: c.state.round!.id, targetId: a.id() }, 'BUSY');
+    await b.ok('game:act', { gameId: game.id, value: c.id() });
+    const done = await a.until((s) => s.game?.loserIds, 12_000);
+    assert.deepEqual(done.game!.loserIds, [c.id()]);
+  });
+
+  /** Fuerza un evento en la segunda ronda. */
+  async function event(forceEvent: string) {
+    const players = await table({ eventChance: 1, forceEvent, eventDelayMs: [0, 1] });
+    const [host] = players;
+    const round = host.state.round!;
+    await host.ok('round:close', { roundId: round.id });
+    await host.ok('round:next', { roundId: round.id });
+    await host.until((s) => s.round?.number === 2);
+    return players;
+  }
+
+  test('mundo al revés', async () => {
+    const players = await event('reverse');
+    const [a, b] = players;
+    await a.until((s) => s.event?.kind === 'notice');
+    await voteAll(players, (voter) => (voter === a ? b : a));
+    const result = (await a.until((s) => s.phase === 'results')).round!.result!;
+    assert.equal(result.reversed, true);
+    assert.equal(result.drinkerIds!.length, 2);
+    assert.ok(!result.drinkerIds!.includes(a.id()));
+  });
+
+  test('brindis, premio y barajar poderes', async () => {
+    let players = await event('toast');
+    await players[0].until((s) => s.event?.kind === 'notice');
+    assert.deepEqual(await drinks(players), [1, 1, 1, 1]);
+  });
+
+  test('premio de Rocío', async () => {
+    const players = await event('prize');
+    await players[0].until((s) => s.event?.text?.includes('Premio'));
+  });
+
+  test('hora del baño conserva cuántos poderes tiene cada uno', async () => {
+    const players = await event('shuffle');
+    await players[0].until((s) => s.event?.text?.includes('baño'));
+    for (const p of players) await p.until((s) => s.myPowers.length === 2);
+  });
+
+  test('el hueso solo lo ve quien lo tiene', async () => {
+    const players = await event('bone');
+    await new Promise((r) => setTimeout(r, 900));
+    const holders = players.filter((p) => p.state.game);
+    assert.equal(holders.length, 1);
+    await holders[0]!.ok('game:act', { gameId: holders[0]!.state.game!.id });
+    await players[0].until((s) => s.game?.loserIds?.length === 0);
+  });
+
+  test('duelo: se cambian los papeles hasta que la cabeza sigue al dedo', async () => {
+    const players = await event('duel');
+    const first = (await players[0].until((s) => s.game)).game!;
+    const pair = players.filter((p) => first.duel!.playerIds.includes(p.id()));
+    assert.equal(pair.length, 2);
+    const pointer = pair.find((p) => p.id() === first.duel!.pointerId)!;
+    const turner = pair.find((p) => p !== pointer)!;
+    await pointer.ok('game:act', { gameId: first.id, value: 'up' });
+    await turner.ok('game:act', { gameId: first.id, value: 'down' });
+    await players[0].until((s) => s.game?.duel?.turn === 2 && s.game.duel.pointerId === turner.id());
+    await turner.ok('game:act', { gameId: first.id, value: 'left' });
+    await pointer.ok('game:act', { gameId: first.id, value: 'left' });
+    await players[0].until((s) => s.game?.loserIds?.[0] === pointer.id());
+  });
+
+  test('reloj ciego: bebe quien más se aleja', async () => {
+    const players = await event('clock');
+    const game = (await players[0].until((s) => s.game)).game!;
+    for (const p of players) await p.ok('game:act', { gameId: game.id });
+    await new Promise((r) => setTimeout(r, 400));
+    // El primero para enseguida: es el que más lejos queda de los 10 s.
+    for (const p of players) {
+      await p.ok('game:act', { gameId: game.id });
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const done = await players[0].until((s) => s.game?.loserIds);
+    assert.deepEqual(done.game!.loserIds, [players[0].id()]);
   });
 });
 

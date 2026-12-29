@@ -166,6 +166,19 @@ main { width: 100%; max-width: 34rem; margin: 0 auto; padding: 0 1rem max(1rem, 
 .roulette { font-family: var(--display); font-size: 2rem; font-weight: 800; padding: 0.6rem 1.2rem; min-width: 100%; border-radius: 16px; border: 3px dashed var(--violet); }
 .roulette.done { border-style: solid; border-color: var(--lime); color: var(--lime); animation: pop 0.5s; }
 
+.gifts { text-align: center; padding: 0.6rem; border-radius: 16px; border: 2px dashed var(--lime); display: flex; flex-direction: column; gap: 0.5rem; }
+.pad { display: grid; grid-template-areas: '. up .' 'left . right' '. down .'; gap: 0.4rem; }
+.pad button { font-size: 1.8rem; min-width: 4.5rem; }
+.pad .up { grid-area: up; } .pad .down { grid-area: down; } .pad .left { grid-area: left; } .pad .right { grid-area: right; }
+.big-red.bone { font-size: 4.5rem; }
+.times { list-style: none; margin: 0; padding: 0; }
+
+.test-banner { position: sticky; top: 0; z-index: 35; text-align: center; padding: 0.3rem; font-weight: 800; color: var(--ink); background: repeating-linear-gradient(45deg, #ffc53d 0 14px, #ffd978 14px 28px); }
+.test-switch { display: flex; gap: 0.5rem; align-items: flex-end; margin-top: 0.5rem; }
+.test-switch label { flex: 1; min-width: 0; }
+.test-panel { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.75rem; border: 2px dashed #ffc53d; border-radius: 16px; }
+.test-panel h3 { margin: 0; font-size: 1rem; }
+
 /* Final */
 .final-hero { text-align: center; }
 .final .action-bar { position: static; background: none; }

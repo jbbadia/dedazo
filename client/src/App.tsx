@@ -31,6 +31,7 @@ export function App() {
   return (
     <>
       {state && !online && <div className="offline-banner">Sin conexión · reconectando…</div>}
+      {state?.settings.testMode && <div className="test-banner">🧪 Sala en modo test</div>}
       {screen}
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (

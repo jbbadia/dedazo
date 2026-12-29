@@ -27,6 +27,7 @@ export function attachGateway({ io, repo, service, presence, config }: Deps): ()
   const sockets = new Map<string, Set<GameSocket>>();
   const accessLimit = new RateLimiter(config.accessPerMinute, 60_000);
   const actionLimit = new RateLimiter(config.actionsPer5s, 5_000);
+  const testLimit = new RateLimiter(5, 60_000);
 
   const broadcast = (roomId: string) => {
     for (const [playerId, state] of buildStates(repo, presence, service, roomId)) {
@@ -115,6 +116,15 @@ export function attachGateway({ io, repo, service, presence, config }: Deps): ()
     action('game:start', (id) => service.start(id));
     action('power:use', (id, p) => service.usePower(id, p.powerId, p.targetId));
     action('button:tap', (id, p) => service.tapButton(id, p.eventId));
+    action('game:act', (id, p) => service.playGame(id, p.gameId, p.value));
+    action('test:mode', (id, p) => {
+      // Freno a quien intente adivinar la contraseña.
+      if (p.enabled === true && !testLimit.allow(ip)) throw new GameError('RATE_LIMIT', 'Demasiados intentos. Espera un minuto.');
+      return service.setTestMode(id, p.enabled, p.password);
+    });
+    action('test:event', (id, p) => service.testEvent(id, p.kind));
+    action('test:power', (id, p) => service.testPower(id, p.kind, p.playerId));
+    action('gift:give', (id, p) => service.giveSip(id, p.targetId));
     action('bomb:vote', (id, p) => service.voteBomb(id, p.bombId, p.targetId));
     action('vote:cast', (id, p) => service.vote(id, p.roundId, p.targetId));
     action('round:close', (id, p) => service.closeRound(id, p.roundId));
@@ -157,6 +167,7 @@ export function attachGateway({ io, repo, service, presence, config }: Deps): ()
   }, 500);
   const cleanup = setInterval(() => {
     accessLimit.prune();
+    testLimit.prune();
     actionLimit.prune();
     service.purgeStaleRooms();
   }, 10 * 60_000);

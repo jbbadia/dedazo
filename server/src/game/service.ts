@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { BUTTON_MS, DEFAULT_SETTINGS, LIMITS, powersFor } from '../../../shared/constants.ts';
-import type { PowerEvent, PowerKind, RoomSettings, Session } from '../../../shared/types.ts';
+import { BUTTON_MS, DEFAULT_SETTINGS, EVENTS, GIFT_SIPS, LIMITS, POWERS, powersFor } from '../../../shared/constants.ts';
+import type { PowerEvent, PowerKind, RandomEventKind, RoomSettings, Session } from '../../../shared/types.ts';
 import { comparisonKey, normalizeAccess, validateNickname, validateQuestion } from '../../../shared/validation.ts';
 import type { Config } from '../config.ts';
 import { noEffects, type Player, type Repository, type Room, type Round } from '../db/repository.ts';
 import type { Presence } from '../realtime/presence.ts';
 import { hashToken, newToken, randomAccessKey, safeEqual } from '../security/crypto.ts';
+import { punish, thaw } from './drinks.ts';
 import { fail } from './errors.ts';
+import { act, expireGame, gameRunning, startGame } from './minigames.ts';
 import { bombRunning, fireEvent, resolveBomb, scheduleEvent } from './events.ts';
 import { shuffle, tally } from './rules.ts';
 
@@ -253,6 +255,7 @@ export class GameService {
       if (room.phase !== 'voting') fail('ROUND_CLOSED', 'La votación de esta ronda ya está cerrada.');
       if (room.paused) fail('PAUSED', 'La partida está en pausa.');
       if (bombRunning(room)) fail('BUSY', 'Primero hay que desactivar la bomba.');
+      if (gameRunning(room) && room.fx.game!.kind !== 'bone') fail('BUSY', 'Esperad a que termine el juego.');
       if (room.deadline !== null && this.now() >= room.deadline) fail('ROUND_CLOSED', 'Se ha acabado el tiempo.');
       const target = typeof targetId === 'string' ? this.repo.playerById(targetId) : undefined;
       if (!target || target.roomId !== room.id || target.status !== 'active') {
@@ -296,9 +299,11 @@ export class GameService {
       room.paused = true;
       // Pausar anula un botón o una bomba a medias: nadie pierde.
       if (this.buttonRunning(room)) room.fx.event = null;
-      // Con una bomba, el tiempo de votación ya estaba guardado.
-      const frozen = bombRunning(room) ? room.remainingMs : null;
+      // Con una bomba o un juego, el tiempo de votación ya estaba guardado.
+      const busy = bombRunning(room) || gameRunning(room);
+      const frozen = busy ? room.remainingMs : null;
       if (bombRunning(room)) room.fx.bomb = null;
+      if (gameRunning(room)) room.fx.game = null;
       room.remainingMs = room.deadline === null ? frozen : Math.max(0, room.deadline - this.now());
       room.deadline = null;
       this.repo.saveRoom(room);
@@ -370,8 +375,24 @@ export class GameService {
       };
 
       this.repo.setPowerState(power.id, 'used');
-      // Escudo, trampa e interrogatorio son secretos hasta que hacen efecto.
-      if (kind === 'shield') {
+      const notice = (text: string) => event({ kind: 'notice', text });
+      // Casi todos son secretos hasta que hacen efecto.
+      if (kind === 'mirror') {
+        room.fx.mirrors.push(player.id);
+      } else if (kind === 'soulmate') {
+        room.fx.links.push([player.id, target().id]);
+      } else if (kind === 'seer') {
+        const guess = typeof targetId === 'string' ? this.repo.playerById(targetId) : undefined;
+        if (!guess || guess.roomId !== room.id || guess.status !== 'active') return fail('INVALID_TARGET', 'Elige a alguien.');
+        room.fx.seers.push({ playerId: player.id, targetId: guess.id });
+      } else if (kind === 'gamble') {
+        room.fx.gamblers.push(player.id);
+      } else if (kind === 'potato') {
+        const first = target();
+        const holders = this.connectedPlayers(room.id).map((p) => p.id);
+        if (!holders.includes(first.id)) fail('NOBODY', 'Esa persona no está conectada.');
+        startGame(room, 'potato', holders, now, { holderId: first.id });
+      } else if (kind === 'shield') {
         room.fx.shields.push(player.id);
       } else if (kind === 'question') {
         room.fx.questions.push(player.id);
@@ -392,8 +413,14 @@ export class GameService {
       } else if (kind === 'order') {
         const chosen = target();
         const blocked = room.fx.shields.includes(chosen.id);
-        if (!blocked) this.repo.addDrinks(chosen.id, sips);
-        room.fx.event = event({ kind, targetId: chosen.id, blocked });
+        if (!blocked && room.fx.mirrors.includes(chosen.id)) {
+          room.fx.mirrors = room.fx.mirrors.filter((id) => id !== chosen.id);
+          punish(this.repo, room, player.id, sips);
+          room.fx.event = notice(`🪞 ${chosen.nickname} tenía un espejo: ¡bebe ${player.nickname}!`);
+        } else {
+          if (!blocked) punish(this.repo, room, chosen.id, sips);
+          room.fx.event = event({ kind, targetId: chosen.id, blocked });
+        }
       } else {
         const participantIds = this.connectedPlayers(room.id).filter((p) => p.id !== player.id).map((p) => p.id);
         if (!participantIds.length) fail('NOBODY', 'No hay nadie conectado para pulsar.');
@@ -414,6 +441,37 @@ export class GameService {
       event.tappedIds.push(player.id);
       this.repo.saveRoom(room);
       if (this.resolveButton(room)) this.closeIfComplete(room);
+    });
+  }
+
+  playGame(playerId: string, gameId: unknown, value: unknown): string {
+    return this.command(playerId, ({ room, player }) => {
+      if (room.fx.game?.id !== gameId || !gameRunning(room)) fail('TOO_LATE', 'Ya ha terminado.');
+      if (room.paused) fail('PAUSED', 'La partida está en pausa.');
+      act(room, this.repo, player.id, value, new Set(this.activePlayers(room.id).map((p) => p.id)), this.now());
+      this.repo.saveRoom(room);
+      this.closeIfComplete(room);
+    });
+  }
+
+  giveSip(playerId: string, targetId: unknown): string {
+    return this.command(playerId, ({ room, player }) => {
+      this.requirePlaying(room);
+      if (room.paused) fail('PAUSED', 'La partida está en pausa.');
+      this.requireIdle(room);
+      if (!(room.fx.gifts[player.id]! > 0)) fail('NO_POWER', 'No tienes tragos para repartir.');
+      const target = typeof targetId === 'string' ? this.repo.playerById(targetId) : undefined;
+      if (!target || target.roomId !== room.id || target.status !== 'active' || target.id === player.id) {
+        return fail('INVALID_TARGET', 'Elige a otra persona.');
+      }
+      room.fx.gifts[player.id]! -= 1;
+      punish(this.repo, room, target.id, 1);
+      const now = this.now();
+      room.fx.event = {
+        id: randomUUID(), kind: 'notice', text: `🎁 ${player.nickname} le manda un trago a ${target.nickname}.`, actorId: player.id,
+        targetId: target.id, blocked: false, sips: 1, participantIds: [], tappedIds: [], loserIds: null, endsAt: now, createdAt: now,
+      };
+      this.repo.saveRoom(room);
     });
   }
 
@@ -448,6 +506,14 @@ export class GameService {
   private requireIdle(room: Room): void {
     if (this.buttonRunning(room)) fail('BUSY', 'Esperad a que termine el botón.');
     if (bombRunning(room)) fail('BUSY', 'Primero hay que desactivar la bomba.');
+    if (gameRunning(room)) fail('BUSY', 'Esperad a que termine el juego.');
+  }
+
+  private settleGame(room: Room): boolean {
+    const activeIds = new Set(this.activePlayers(room.id).map((p) => p.id));
+    if (!expireGame(room, this.repo, activeIds, this.now())) return false;
+    this.repo.saveRoom(room);
+    return true;
   }
 
   private buttonRunning(room: Room): boolean {
@@ -463,7 +529,7 @@ export class GameService {
     if (missing.length && this.now() < event.endsAt) return false;
     event.loserIds = missing.length ? missing : event.tappedIds.slice(-1);
     event.createdAt = this.now();
-    for (const id of event.loserIds) this.repo.addDrinks(id, event.sips);
+    event.loserIds = [...new Set(event.loserIds.flatMap((id) => punish(this.repo, room, id, event.sips)))];
     this.repo.saveRoom(room);
     return true;
   }
@@ -478,7 +544,7 @@ export class GameService {
   private dealPowers(room: Room, players: Player[], rounds: number): void {
     const enabled = room.settings.drinkMode && room.settings.powers;
     const each = powersFor(room.settings.powersPerPlayer, rounds);
-    const kinds: PowerKind[] = ['button', 'order', 'shield', 'double', 'trap', 'question', 'steal'];
+    const kinds: PowerKind[] = ['button', 'order', 'shield', 'double', 'trap', 'question', 'steal', 'mirror', 'soulmate', 'seer', 'gamble', 'potato'];
     const dealt = new Map<PowerKind, number>(kinds.map((k) => [k, 0]));
     for (const player of shuffle(players)) {
       this.repo.resetPlayer(player.id);
@@ -490,6 +556,49 @@ export class GameService {
         dealt.set(kind, dealt.get(kind)! + 1);
       }
     }
+  }
+
+  // ───────────── Modo test ─────────────
+
+  setTestMode(playerId: string, enabled: unknown, password: unknown): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      if (enabled === true && !safeEqual(hashToken(typeof password === 'string' ? password : ''), this.config.testPasswordHash)) {
+        fail('BAD_PASSWORD', 'Contraseña de modo test incorrecta.');
+      }
+      room.settings.testMode = enabled === true;
+      this.repo.saveRoom(room);
+    });
+  }
+
+  testEvent(playerId: string, kind: unknown): string {
+    return this.testCommand(playerId, (room) => {
+      if (typeof kind !== 'string' || !Object.hasOwn(EVENTS, kind)) fail('INVALID', 'Ese evento no existe.');
+      this.requireIdle(room);
+      room.fx.pending = { kind: kind as RandomEventKind, at: this.now() };
+      if (!this.fireRandomEvent(room)) fail('NOBODY', 'No se puede lanzar ahora.');
+    });
+  }
+
+  testPower(playerId: string, kind: unknown, targetId: unknown): string {
+    return this.testCommand(playerId, (room) => {
+      if (typeof kind !== 'string' || !Object.hasOwn(POWERS, kind)) fail('INVALID', 'Ese poder no existe.');
+      if (!room.settings.powers) fail('NO_POWER', 'Los poderes están desactivados en esta sala.');
+      const targets = this.activePlayers(room.id).filter((p) => targetId === undefined || p.id === targetId);
+      if (!targets.length) fail('INVALID_TARGET', 'Ese jugador no está en la sala.');
+      for (const target of targets) this.repo.insertPower(randomUUID(), target.id, kind as PowerKind);
+      this.repo.touchRoom(room.id);
+    });
+  }
+
+  /** Solo el administrador, con el modo test activo y la partida en marcha. */
+  private testCommand(playerId: string, fn: (room: Room) => void): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      if (!room.settings.testMode) fail('FORBIDDEN', 'El modo test no está activado.');
+      this.requirePlaying(room);
+      if (room.paused) fail('PAUSED', 'Reanuda la partida primero.');
+      if (!room.settings.drinkMode) fail('INVALID', 'Activa el modo bebida para probar eventos y poderes.');
+      fn(room);
+    });
   }
 
   // ───────────── Mantenimiento ─────────────
@@ -508,9 +617,10 @@ export class GameService {
         const fired = this.fireRandomEvent(room);
         const pressed = this.resolveButton(room);
         const exploded = this.settleBomb(room);
+        const played = this.settleGame(room);
         const closed = this.closeIfComplete(room);
         const moved = this.transferAbsentHost(room);
-        return fired || pressed || exploded || closed || moved;
+        return fired || pressed || exploded || played || closed || moved;
       }),
     );
   }
@@ -602,15 +712,15 @@ export class GameService {
     room.currentRound = position;
     room.deadline = voteTimeLimit ? this.now() + voteTimeLimit * 1000 : null;
     room.remainingMs = null;
-    const { traps, chaos, pending, lastEventRound } = position === 1 ? noEffects() : room.fx;
-    room.fx = { ...noEffects(), traps, chaos, pending, lastEventRound };
+    const { traps, chaos, pending, lastEventRound, mirrors, gifts, reverse } = position === 1 ? noEffects() : room.fx;
+    room.fx = { ...noEffects(), traps, chaos, pending, lastEventRound, mirrors, gifts, reverse };
     scheduleEvent(room, position, this.config, this.now());
     this.repo.saveRoom(room);
   }
 
   /** Cierra la ronda si se acabó el tiempo o no queda nadie a quien esperar. */
   private closeIfComplete(room: Room): boolean {
-    if (room.phase !== 'voting' || room.paused || this.buttonRunning(room) || bombRunning(room)) return false;
+    if (room.phase !== 'voting' || room.paused || this.buttonRunning(room) || bombRunning(room) || gameRunning(room)) return false;
     const now = this.now();
     if (room.deadline === null || now < room.deadline) {
       const round = this.repo.roundAt(room.id, room.currentRound)!;
@@ -633,6 +743,39 @@ export class GameService {
     const sips = room.settings.drinkMode ? room.settings.sips * multiplier : 0;
     if (room.fx.chaos > 0) room.fx.chaos -= 1;
 
+    const nameOf = (id: string) => this.repo.playerById(id)?.nickname ?? 'alguien';
+    const notes: string[] = [];
+    const drink = (id: string, amount: number) => {
+      for (const extra of punish(this.repo, room, id, amount).slice(1)) {
+        if (amount) notes.push(`🤝 ${nameOf(extra)} también bebe: es alma gemela de ${nameOf(id)}.`);
+      }
+    };
+
+    // Mundo al revés: en vez de la persona más votada, beben las menos votadas.
+    const reversed = room.fx.reverse && result.totalVotes > 0;
+    room.fx.reverse = false;
+    const least = Math.min(...result.ranking.map((r) => r.votes));
+    const drinkerIds = reversed ? result.ranking.filter((r) => r.votes === least).map((r) => r.playerId) : result.winnerIds;
+    const shieldedIds = drinkerIds.filter((id) => room.fx.shields.includes(id));
+    for (const id of drinkerIds) if (!shieldedIds.includes(id)) drink(id, sips);
+
+    const reward = (id: string) => (room.fx.gifts[id] = (room.fx.gifts[id] ?? 0) + GIFT_SIPS);
+    for (const { playerId, targetId } of room.fx.seers) {
+      if (!sips || !result.winnerIds.includes(targetId)) continue;
+      reward(playerId);
+      notes.push(`🔮 ${nameOf(playerId)} lo había visto venir y reparte ${GIFT_SIPS} tragos.`);
+    }
+    for (const id of room.fx.gamblers) {
+      if (!sips) continue;
+      if (!result.winnerIds.includes(id)) {
+        reward(id);
+        notes.push(`🎯 ${nameOf(id)} gana el doble o nada: reparte ${GIFT_SIPS} tragos.`);
+      } else if (!room.fx.shields.includes(id)) {
+        drink(id, sips);
+        notes.push(`🎯 ${nameOf(id)} pierde el doble o nada: bebe otra vez.`);
+      }
+    }
+
     // Trampas: cae la primera persona que vote a quien la puso, después de ponerla.
     const trapped: { voterId: string; trapperId: string }[] = [];
     room.fx.traps = room.fx.traps.filter((trap) => {
@@ -640,15 +783,13 @@ export class GameService {
         && !(trap.roundId === round.id && trap.ignore.includes(v.voterId)));
       if (!victim) return true;
       trapped.push({ voterId: victim.voterId, trapperId: trap.playerId });
-      this.repo.addDrinks(victim.voterId, sips);
+      drink(victim.voterId, sips);
       return false;
     });
     const interrogations = room.fx.questions
       .map((holderId) => ({ holderId, voterIds: votes.filter((v) => v.targetId === holderId && v.voterId !== holderId).map((v) => v.voterId) }))
       .filter((i) => i.voterIds.length);
-    const shieldedIds = result.winnerIds.filter((id) => room.fx.shields.includes(id));
-    for (const id of result.winnerIds) if (!shieldedIds.includes(id)) this.repo.addDrinks(id, sips);
-    this.repo.saveResult(round.id, { ...result, sips, shieldedIds, trapped, interrogations });
+    this.repo.saveResult(round.id, { ...result, sips, drinkerIds, reversed, shieldedIds, notes, trapped, interrogations });
     room.phase = 'results';
     room.deadline = null;
     room.remainingMs = null;
@@ -684,6 +825,7 @@ export class GameService {
     if (!active.length || active.some((p) => p.id === room.hostId)) return;
     const heir = active.find((p) => this.presence.isConnected(p.id)) ?? active[0]!;
     room.hostId = heir.id;
+    room.settings.testMode = false;
     this.repo.saveRoom(room);
   }
 
@@ -692,6 +834,7 @@ export class GameService {
     const heir = this.activePlayers(room.id).find((p) => this.presence.isConnected(p.id));
     if (!heir) return false;
     room.hostId = heir.id;
+    room.settings.testMode = false;
     this.repo.saveRoom(room);
     return true;
   }

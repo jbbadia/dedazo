@@ -28,6 +28,8 @@ export interface Config {
   eventDelayMs: [number, number];
   /** Solo para pruebas: fuerza qué evento sale. */
   forceEvent?: string;
+  /** Huella SHA-256 de la contraseña del modo test (la contraseña no está en el código). */
+  testPasswordHash: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -44,6 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     eventChance: int(env.EVENT_CHANCE, 0.3),
     eventDelayMs: [4_000, 20_000],
     forceEvent: env.FORCE_EVENT,
+    testPasswordHash: env.TEST_PASSWORD_HASH ?? '5a14ab23f3c0293de91ff071afe03410e436e1046615bfa28e66c7766ec6c493',
     allowedOrigins: (env.ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean),
   };
 }

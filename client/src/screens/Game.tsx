@@ -8,7 +8,9 @@ import { PlayerList } from '../components/PlayerList.tsx';
 import { preloadRocio, Rocio } from '../components/Rocio.tsx';
 import type { Send, Snapshot } from '../net/useGame.ts';
 import { BombOverlay, PowerCard, PowerOverlay, PowerReveal } from './Powers.tsx';
+import { Gifts, MiniGame } from './Minigames.tsx';
 import { Results } from './Results.tsx';
+import { TestPanel, TestSwitch } from './TestMode.tsx';
 
 export function Game({ state, send }: { state: Snapshot; send: Send }) {
   const [menu, setMenu] = useState(false);
@@ -39,6 +41,7 @@ export function Game({ state, send }: { state: Snapshot; send: Send }) {
       {state.doubleRound && <p className="double-tag">✖️2 Ronda doble</p>}
       {state.chaosLeft > 0 && state.phase === 'voting' && <p className="double-tag">🌪️ Caos: se bebe el doble ({state.chaosLeft})</p>}
       <PowerCard state={state} send={send} />
+      <Gifts state={state} send={send} />
 
       {state.phase === 'voting' ? (
         <Voting key={round.id} state={state} round={round} send={send} />
@@ -49,6 +52,7 @@ export function Game({ state, send }: { state: Snapshot; send: Send }) {
       <PowerReveal state={state} />
       <PowerOverlay state={state} send={send} />
       <BombOverlay state={state} send={send} />
+      <MiniGame state={state} send={send} />
 
       {state.paused && (
         <div className="paused" role="status">
@@ -179,6 +183,8 @@ function Menu({ state, send, onClose }: { state: Snapshot; send: Send; onClose: 
         {state.password && ` · clave ${state.password}`}
       </p>
       <PlayerList state={state} send={send} />
+      <TestPanel state={state} send={send} onDone={onClose} />
+      <TestSwitch state={state} send={send} />
       <div className="stack">
         {amHost && (
           <>

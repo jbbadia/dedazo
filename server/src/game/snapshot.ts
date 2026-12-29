@@ -1,4 +1,4 @@
-import type { RoomState, RoundView } from '../../../shared/types.ts';
+import type { MiniGameView, RoomState, RoundView } from '../../../shared/types.ts';
 import type { Player, Repository, Room } from '../db/repository.ts';
 import type { Presence } from '../realtime/presence.ts';
 import { finalStats } from './rules.ts';
@@ -68,6 +68,35 @@ export function buildStates(
         }
       : null;
 
+  const { game } = room.fx;
+  const gameFor = (meId: string): MiniGameView | null => {
+    if (!playing || !game) return null;
+    const running = game.loserIds === null;
+    // El hueso solo lo ve a quien le toca, hasta que se resuelve.
+    if (game.kind === 'bone' && running && !game.playerIds.includes(meId)) return null;
+    return {
+      id: game.id,
+      kind: game.kind,
+      sips: game.sips,
+      remainingMs: Math.max(0, game.endsAt - now),
+      ageMs: game.resolvedAt ? now - game.resolvedAt : 0,
+      loserIds: game.loserIds,
+      potato: game.kind === 'potato' ? { holderId: game.holderId! } : undefined,
+      duel: game.kind === 'duel'
+        ? { playerIds: game.playerIds, pointerId: game.pointerId!, turn: game.turn!, chosen: game.picks![meId] !== undefined, last: game.last ?? null }
+        : undefined,
+      clock: game.kind === 'clock'
+        ? {
+            started: game.startedAt![meId] !== undefined,
+            stopped: game.times![meId] !== undefined,
+            stoppedCount: Object.keys(game.times!).length,
+            total: game.playerIds.filter((id) => activeIds.has(id)).length,
+            results: running ? null : game.playerIds.map((id) => ({ playerId: id, ms: game.times![id] ?? null })),
+          }
+        : undefined,
+    };
+  };
+
   for (const me of active) {
     states.set(me.id, {
       code: room.code,
@@ -88,6 +117,9 @@ export function buildStates(
       myQuestion: room.fx.questions.includes(me.id),
       chaosLeft: playing ? room.fx.chaos : 0,
       bomb: bombFor(me.id),
+      game: gameFor(me.id),
+      myGifts: playing ? (room.fx.gifts[me.id] ?? 0) : 0,
+      myMirror: room.fx.mirrors.includes(me.id),
       doubleRound: playing && room.fx.double,
       event: eventView,
       totalQuestions: questions.filter((q) => activeIds.has(q.authorId)).length,
