@@ -119,8 +119,9 @@ input[role='switch']:disabled { opacity: 0.55; cursor: default; }
 
 .logo { display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--display); font-weight: 800; font-size: 1.3rem; letter-spacing: -0.03em; }
 .logo img { width: 1.6em; height: 1.6em; }
+.logo img, .rocio { border-radius: 30%; }
 .logo-xl { flex-direction: column; font-size: 2rem; text-align: center; }
-.logo-xl img { width: 2.4em; height: 2.4em; }
+.logo-xl img { width: 2.8em; height: 2.8em; }
 
 .modal {
   width: min(28rem, calc(100vw - 1.5rem));

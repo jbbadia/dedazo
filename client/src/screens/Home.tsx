@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { LIMITS } from '../../../shared/constants.ts';
 import { normalizeAccess, validateNickname } from '../../../shared/validation.ts';
-import { Logo } from '../components/Logo.tsx';
 import { WakingHint } from '../components/WakingHint.tsx';
 import { readInvite } from '../lib/share.ts';
 import { savedSession } from '../lib/storage.ts';
@@ -47,12 +46,16 @@ export function Home({ send, online }: { send: Send; online: boolean }) {
   return (
     <main className="home">
       <header className="hero">
-        <Logo size="xl" />
         <h1>
-          ¿Quién es <mark>más probable</mark> que…?
+          <img
+            className="hero-logo"
+            src={`${import.meta.env.BASE_URL}logo.jpg`}
+            width={1000}
+            height={1000}
+            alt="Rociobable: ¿Quién es más probable que…?"
+          />
         </h1>
         <p className="muted">Escribid las preguntas, votad en secreto y que beba quien salga 🍻</p>
-        <p className="boss">🐾 Con <strong>Rocío</strong> al mando (pluriempleada: también es azafata)</p>
       </header>
 
       <section className="card">
