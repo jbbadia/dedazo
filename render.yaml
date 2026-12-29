@@ -1,0 +1,8 @@
+# Despliegue en Render: https://render.com/deploy?repo=https://github.com/jbbadia/dedazo
+services:
+  - type: web
+    name: dedazo
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health

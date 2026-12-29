@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react';
+import type { RoundView } from '../../../shared/types.ts';
+import { Avatar } from '../components/Avatar.tsx';
+import { Confetti } from '../components/Confetti.tsx';
+import type { Send, Snapshot } from '../net/useGame.ts';
+
+export const percent = (value: number) => `${value.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`;
+export const votesLabel = (n: number) => `${n} ${n === 1 ? 'voto' : 'votos'}`;
+
+export function Results({ state, round, send }: { state: Snapshot; round: RoundView; send: Send }) {
+  const [revealed, setRevealed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const result = round.result!;
+  const winners = result.ranking.filter((r) => result.winnerIds.includes(r.playerId));
+  const amHost = state.meId === state.hostId;
+  const last = round.number === round.total;
+
+  useEffect(() => {
+    const id = setTimeout(() => setRevealed(true), 1400);
+    return () => clearTimeout(id);
+  }, []);
+
+  const next = async () => {
+    setBusy(true);
+    await send('round:next', { roundId: round.id });
+    setBusy(false);
+  };
+
+  if (!revealed) {
+    return (
+      <div className="suspense" role="status">
+        <span aria-hidden>👉</span>
+        <p>Y el dedo señala a…</p>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {winners.length > 0 && <Confetti />}
+      <section className="winners">
+        {winners.length === 0 ? (
+          <p className="muted">Nadie ha votado en esta ronda. 🦗</p>
+        ) : (
+          <>
+            {winners.length > 1 && <p className="tie">¡Empate!</p>}
+            <div className={`winner-row ${winners.length > 2 ? 'many' : ''}`}>
+              {winners.map((w) => (
+                <div className="winner" key={w.playerId}>
+                  <span className="crown" aria-hidden>👑</span>
+                  <Avatar index={w.avatar} size={winners.length > 2 ? 64 : 104} />
+                  <h2>{w.nickname}</h2>
+                  <p>{votesLabel(w.votes)} · {percent(w.percent)}</p>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+
+      <ol className="ranking">
+        {result.ranking.map((r, i) => (
+          <li key={r.playerId} className={result.winnerIds.includes(r.playerId) ? 'top' : ''} style={{ animationDelay: `${0.3 + i * 0.08}s` }}>
+            <Avatar index={r.avatar} size={32} />
+            <div>
+              <div className="ranking-line">
+                <strong>{r.nickname}</strong>
+                <span>{votesLabel(r.votes)} ({percent(r.percent)})</span>
+              </div>
+              <div className="bar">
+                <div style={{ width: `${r.percent}%` }} />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <footer className="action-bar">
+        {amHost ? (
+          <button className="btn primary big" disabled={busy || state.paused} onClick={next}>
+            {last ? 'Ver resumen final 🏆' : 'Siguiente pregunta →'}
+          </button>
+        ) : (
+          <p className="muted pulse">Esperando al administrador…</p>
+        )}
+      </footer>
+    </>
+  );
+}

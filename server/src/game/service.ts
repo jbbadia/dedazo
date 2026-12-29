@@ -1,0 +1,498 @@
+import { randomUUID } from 'node:crypto';
+import { DEFAULT_SETTINGS, LIMITS } from '../../../shared/constants.ts';
+import type { RoomSettings, Session } from '../../../shared/types.ts';
+import { comparisonKey, normalizeAccess, validateNickname, validateQuestion } from '../../../shared/validation.ts';
+import type { Config } from '../config.ts';
+import type { Player, Repository, Room, Round } from '../db/repository.ts';
+import type { Presence } from '../realtime/presence.ts';
+import { hashToken, newToken, randomAccessKey, safeEqual } from '../security/crypto.ts';
+import { fail } from './errors.ts';
+import { shuffle, tally } from './rules.ts';
+
+/** Sesión emitida a un jugador, con los ids que necesita la capa de red. */
+export interface Entry {
+  session: Session;
+  playerId: string;
+  roomId: string;
+}
+
+interface Context {
+  room: Room;
+  player: Player;
+}
+
+const AVATAR_COUNT = 24;
+
+/**
+ * Todos los comandos del juego. Cada uno valida permisos y estado contra la base de datos
+ * y se ejecuta en una transacción. Node atiende los comandos de uno en uno y las
+ * transacciones son síncronas, así que dos votos simultáneos nunca se pisan.
+ */
+export class GameService {
+  private readonly repo: Repository;
+  private readonly presence: Presence;
+  private readonly config: Config;
+  private readonly now: () => number;
+
+  constructor(repo: Repository, presence: Presence, config: Config, now: () => number = Date.now) {
+    this.repo = repo;
+    this.presence = presence;
+    this.config = config;
+    this.now = now;
+  }
+
+  // ───────────── Acceso ─────────────
+
+  createRoom(nickname: unknown): Entry {
+    const name = this.parseNickname(nickname);
+    return this.repo.transaction(() => {
+      let code = randomAccessKey(LIMITS.codeLength);
+      while (this.repo.roomByCode(code)) code = randomAccessKey(LIMITS.codeLength);
+
+      const hostId = randomUUID();
+      const room: Room = {
+        id: randomUUID(),
+        code,
+        password: randomAccessKey(LIMITS.passwordLength),
+        hostId,
+        phase: 'lobby',
+        paused: false,
+        settings: { ...DEFAULT_SETTINGS },
+        currentRound: 0,
+        deadline: null,
+        remainingMs: null,
+      };
+      this.repo.insertRoom(room);
+      return this.addPlayer(room, name, [], hostId);
+    });
+  }
+
+  join(code: unknown, password: unknown, nickname: unknown): Entry {
+    return this.repo.transaction(() => {
+      const room = this.repo.roomByCode(normalizeAccess(code));
+      // Mismo mensaje en ambos casos para no revelar qué códigos existen.
+      if (!room || !safeEqual(room.password, normalizeAccess(password))) {
+        return fail('BAD_CREDENTIALS', 'Código o contraseña incorrectos.');
+      }
+      const name = this.parseNickname(nickname);
+      const key = comparisonKey(name);
+      const players = this.repo.players(room.id);
+      const activeCount = players.filter((p) => p.status === 'active').length;
+      const existing = players.find((p) => p.nicknameKey === key);
+
+      if (existing) {
+        if (existing.status === 'kicked') fail('KICKED', 'Ese nombre fue expulsado de la sala.');
+        const abandoned =
+          existing.status === 'left' ||
+          (existing.id !== room.hostId &&
+            !this.presence.isConnected(existing.id) &&
+            this.presence.offlineFor(existing.id, this.now()) >= this.config.voteGraceMs);
+        if (!room.settings.allowRejoin || !abandoned) fail('NICKNAME_TAKEN', 'Ese nombre ya está en uso en la sala.');
+        if (existing.status === 'left' && activeCount >= room.settings.maxPlayers) fail('ROOM_FULL', 'La sala está llena.');
+        const token = newToken();
+        this.repo.reactivatePlayer(existing.id, hashToken(token));
+        this.ensureHost(room);
+        return this.entry(room, existing.id, existing.nickname, token);
+      }
+
+      if (room.phase !== 'lobby') fail('GAME_STARTED', 'La partida ya ha comenzado.');
+      if (activeCount >= room.settings.maxPlayers) fail('ROOM_FULL', 'La sala está llena.');
+      const entry = this.addPlayer(room, name, players);
+      this.ensureHost(room);
+      return entry;
+    });
+  }
+
+  resume(token: unknown): Entry {
+    return this.repo.transaction(() => {
+      const invalid = () => fail('SESSION_INVALID', 'Tu sesión en esa sala ya no es válida.');
+      if (typeof token !== 'string') return invalid();
+      const player = this.repo.playerByTokenHash(hashToken(token));
+      if (!player || player.status === 'kicked') return invalid();
+      const room = this.repo.roomById(player.roomId)!;
+      if (player.status === 'left') {
+        if (!room.settings.allowRejoin) return invalid();
+        this.repo.setPlayerStatus(player.id, 'active');
+      }
+      this.ensureHost(room);
+      return this.entry(room, player.id, player.nickname, token);
+    });
+  }
+
+  leave(playerId: string): string {
+    return this.command(playerId, ({ room, player }) => {
+      this.removePlayer(room, player, 'left');
+    });
+  }
+
+  kick(playerId: string, targetId: unknown): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      const target = typeof targetId === 'string' ? this.repo.playerById(targetId) : undefined;
+      if (!target || target.roomId !== room.id || target.status === 'kicked') {
+        return fail('NOT_FOUND', 'Ese jugador no está en la sala.');
+      }
+      if (target.id === playerId) fail('INVALID', 'No puedes expulsarte a ti mismo.');
+      this.removePlayer(room, target, 'kicked');
+    });
+  }
+
+  regeneratePassword(playerId: string): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      room.password = randomAccessKey(LIMITS.passwordLength);
+      this.repo.saveRoom(room);
+    });
+  }
+
+  // ───────────── Lobby ─────────────
+
+  updateSettings(playerId: string, patch: unknown): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      this.requireLobby(room);
+      const input = (patch ?? {}) as Record<string, unknown>;
+      const next: RoomSettings = { ...room.settings };
+
+      for (const key of ['allowSelfVote', 'showWhoVoted', 'allowRejoin'] as const) {
+        if (input[key] === undefined) continue;
+        if (typeof input[key] !== 'boolean') fail('INVALID', 'Ajuste no válido.');
+        next[key] = input[key] as boolean;
+      }
+      const integer = (value: unknown, [min, max]: readonly [number, number], label: string): number =>
+        Number.isInteger(value) && (value as number) >= min && (value as number) <= max
+          ? (value as number)
+          : fail('INVALID', `${label}: elige un valor entre ${min} y ${max}.`);
+
+      if (input.minQuestions !== undefined) {
+        next.minQuestions = integer(input.minQuestions, LIMITS.minQuestionsRange, 'Preguntas por jugador');
+      }
+      if (input.maxPlayers !== undefined) {
+        next.maxPlayers = integer(input.maxPlayers, LIMITS.maxPlayersRange, 'Máximo de jugadores');
+        if (next.maxPlayers < this.activePlayers(room.id).length) fail('INVALID', 'Ya hay más jugadores que ese máximo.');
+      }
+      if (input.voteTimeLimit !== undefined) {
+        next.voteTimeLimit = input.voteTimeLimit === 0 ? 0 : integer(input.voteTimeLimit, LIMITS.voteTimeRange, 'Segundos para votar');
+      }
+      room.settings = next;
+      this.repo.saveRoom(room);
+    });
+  }
+
+  addQuestion(playerId: string, text: unknown): string {
+    return this.command(playerId, ({ room, player }) => {
+      this.requireLobby(room);
+      const value = this.parseQuestion(text);
+      const mine = this.repo.questions(room.id).filter((q) => q.authorId === player.id);
+      if (mine.length >= LIMITS.questionsPerPlayerMax) fail('LIMIT', `Máximo ${LIMITS.questionsPerPlayerMax} preguntas por persona.`);
+      const key = comparisonKey(value);
+      this.requireUnique(room.id, key);
+      this.repo.insertQuestion(room.id, { id: randomUUID(), authorId: player.id, text: value }, key);
+      this.repo.touchRoom(room.id);
+    });
+  }
+
+  updateQuestion(playerId: string, questionId: unknown, text: unknown): string {
+    return this.command(playerId, ({ room, player }) => {
+      this.requireLobby(room);
+      const question = this.ownQuestion(room, player, questionId);
+      const value = this.parseQuestion(text);
+      const key = comparisonKey(value);
+      this.requireUnique(room.id, key, question.id);
+      this.repo.updateQuestion(question.id, value, key);
+      this.repo.touchRoom(room.id);
+    });
+  }
+
+  deleteQuestion(playerId: string, questionId: unknown): string {
+    return this.command(playerId, ({ room, player }) => {
+      this.requireLobby(room);
+      this.repo.deleteQuestion(this.ownQuestion(room, player, questionId).id);
+      this.repo.touchRoom(room.id);
+    });
+  }
+
+  /** Motivos que impiden empezar; vacío si se puede. */
+  startBlockers(room: Room, players: Player[]): string[] {
+    const active = players.filter((p) => p.status === 'active');
+    const questions = this.repo.questions(room.id);
+    const blockers: string[] = [];
+    const connected = active.filter((p) => this.presence.isConnected(p.id)).length;
+    if (connected < LIMITS.minPlayersToStart) {
+      blockers.push(`Hacen falta al menos ${LIMITS.minPlayersToStart} jugadores conectados.`);
+    }
+    const missing = active.filter((p) => questions.filter((q) => q.authorId === p.id).length < room.settings.minQuestions);
+    if (missing.length) blockers.push(`Faltan preguntas de: ${missing.map((p) => p.nickname).join(', ')}.`);
+    return blockers;
+  }
+
+  // ───────────── Partida ─────────────
+
+  start(playerId: string): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      this.requireLobby(room);
+      const players = this.repo.players(room.id);
+      const blockers = this.startBlockers(room, players);
+      if (blockers.length) fail('NOT_READY', blockers[0]!);
+
+      const active = new Set(players.filter((p) => p.status === 'active').map((p) => p.id));
+      const pool = this.repo.questions(room.id).filter((q) => active.has(q.authorId));
+      this.repo.deleteRounds(room.id);
+      shuffle(pool).forEach((q, i) => this.repo.insertRound(randomUUID(), room.id, i + 1, q.id));
+      this.openRound(room, 1);
+    });
+  }
+
+  vote(playerId: string, roundId: unknown, targetId: unknown): string {
+    return this.command(playerId, ({ room, player }) => {
+      const round = this.currentRound(room, roundId);
+      if (room.phase !== 'voting') fail('ROUND_CLOSED', 'La votación de esta ronda ya está cerrada.');
+      if (room.paused) fail('PAUSED', 'La partida está en pausa.');
+      if (room.deadline !== null && this.now() >= room.deadline) fail('ROUND_CLOSED', 'Se ha acabado el tiempo.');
+      const target = typeof targetId === 'string' ? this.repo.playerById(targetId) : undefined;
+      if (!target || target.roomId !== room.id || target.status !== 'active') {
+        return fail('INVALID_TARGET', 'No puedes votar a esa persona.');
+      }
+      if (target.id === player.id && !room.settings.allowSelfVote) fail('SELF_VOTE', 'En esta sala no puedes votarte.');
+      if (this.repo.votes(round.id).some((v) => v.voterId === player.id)) fail('ALREADY_VOTED', 'Ya has votado en esta ronda.');
+
+      this.repo.insertVote(round.id, player.id, target.id);
+      this.repo.touchRoom(room.id);
+      this.closeIfComplete(room);
+    });
+  }
+
+  closeRound(playerId: string, roundId: unknown): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      this.currentRound(room, roundId);
+      if (room.phase !== 'voting') fail('ROUND_CLOSED', 'La votación ya está cerrada.');
+      if (room.paused) fail('PAUSED', 'Reanuda la partida primero.');
+      this.close(room);
+    });
+  }
+
+  nextRound(playerId: string, roundId: unknown): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      // Exigir el id de la ronda evita que un doble toque se salte una pregunta.
+      this.currentRound(room, roundId);
+      if (room.phase !== 'results') fail('INVALID', 'La ronda todavía no ha terminado.');
+      if (room.paused) fail('PAUSED', 'Reanuda la partida primero.');
+      if (room.currentRound >= this.repo.roundCount(room.id)) this.finish(room);
+      else this.openRound(room, room.currentRound + 1);
+    });
+  }
+
+  pause(playerId: string): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      this.requirePlaying(room);
+      if (room.paused) return;
+      room.paused = true;
+      room.remainingMs = room.deadline === null ? null : Math.max(0, room.deadline - this.now());
+      room.deadline = null;
+      this.repo.saveRoom(room);
+    });
+  }
+
+  unpause(playerId: string): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      this.requirePlaying(room);
+      if (!room.paused) return;
+      room.paused = false;
+      room.deadline = room.remainingMs === null ? null : this.now() + room.remainingMs;
+      room.remainingMs = null;
+      this.repo.saveRoom(room);
+      this.closeIfComplete(room);
+    });
+  }
+
+  end(playerId: string): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      this.requirePlaying(room);
+      this.finish(room);
+    });
+  }
+
+  backToLobby(playerId: string): string {
+    return this.hostCommand(playerId, ({ room }) => {
+      if (room.phase !== 'finished') fail('INVALID', 'La partida no ha terminado.');
+      this.repo.deleteRounds(room.id);
+      this.repo.deleteAllQuestions(room.id);
+      room.phase = 'lobby';
+      room.currentRound = 0;
+      this.repo.saveRoom(room);
+    });
+  }
+
+  // ───────────── Mantenimiento ─────────────
+
+  /** Revisa temporizadores y ausencias. Devuelve las salas que han cambiado. */
+  tick(): string[] {
+    const ids = new Set(this.repo.votingRoomIds());
+    for (const playerId of this.presence.connectedIds()) {
+      const player = this.repo.playerById(playerId);
+      if (player) ids.add(player.roomId);
+    }
+    return [...ids].filter((id) =>
+      this.repo.transaction(() => {
+        const room = this.repo.roomById(id);
+        if (!room) return false;
+        const closed = this.closeIfComplete(room);
+        const moved = this.transferAbsentHost(room);
+        return closed || moved;
+      }),
+    );
+  }
+
+  purgeStaleRooms(): void {
+    const connected = new Set(this.presence.connectedIds());
+    for (const id of this.repo.staleRoomIds(this.now() - this.config.roomTtlMs)) {
+      if (!this.repo.players(id).some((p) => connected.has(p.id))) this.repo.deleteRoom(id);
+    }
+  }
+
+  // ───────────── Internos ─────────────
+
+  private parseNickname(input: unknown): string {
+    const result = validateNickname(input);
+    return result.ok ? result.value : fail('INVALID_NICKNAME', result.error);
+  }
+
+  private parseQuestion(input: unknown): string {
+    const result = validateQuestion(input);
+    return result.ok ? result.value : fail('INVALID_QUESTION', result.error);
+  }
+
+  private requireUnique(roomId: string, key: string, ignoreId?: string): void {
+    const clash = this.repo.questionIdByKey(roomId, key);
+    if (clash && clash !== ignoreId) fail('DUPLICATE', 'Esa pregunta ya está en la sala. ¡Piensa otra!');
+  }
+
+  private ownQuestion(room: Room, player: Player, id: unknown) {
+    const question = this.repo.questions(room.id).find((q) => q.id === id && q.authorId === player.id);
+    return question ?? fail('NOT_FOUND', 'No encuentro esa pregunta.');
+  }
+
+  private addPlayer(room: Room, nickname: string, others: Player[], id: string = randomUUID()): Entry {
+    const used = new Set(others.map((p) => p.avatar));
+    const free = Array.from({ length: AVATAR_COUNT }, (_, i) => i).filter((i) => !used.has(i));
+    const avatar = free.length ? shuffle(free)[0]! : others.length % AVATAR_COUNT;
+    const token = newToken();
+    this.repo.insertPlayer(
+      { id, roomId: room.id, nickname, nicknameKey: comparisonKey(nickname), avatar, status: 'active' },
+      hashToken(token),
+    );
+    this.repo.touchRoom(room.id);
+    return this.entry(room, id, nickname, token);
+  }
+
+  private entry(room: Room, playerId: string, nickname: string, token: string): Entry {
+    return { playerId, roomId: room.id, session: { token, code: room.code, nickname } };
+  }
+
+  private activePlayers(roomId: string): Player[] {
+    return this.repo.players(roomId).filter((p) => p.status === 'active');
+  }
+
+  private command(playerId: string, fn: (ctx: Context) => void): string {
+    return this.repo.transaction(() => {
+      const player = this.repo.playerById(playerId);
+      if (!player || player.status !== 'active') return fail('SESSION_INVALID', 'Ya no estás en esta sala.');
+      const room = this.repo.roomById(player.roomId)!;
+      fn({ room, player });
+      return room.id;
+    });
+  }
+
+  private hostCommand(playerId: string, fn: (ctx: Context) => void): string {
+    return this.command(playerId, (ctx) => {
+      if (ctx.room.hostId !== ctx.player.id) fail('FORBIDDEN', 'Solo el administrador puede hacer eso.');
+      fn(ctx);
+    });
+  }
+
+  private requireLobby(room: Room): void {
+    if (room.phase !== 'lobby') fail('GAME_STARTED', 'La partida ya ha comenzado.');
+  }
+
+  private requirePlaying(room: Room): void {
+    if (room.phase !== 'voting' && room.phase !== 'results') fail('INVALID', 'No hay ninguna partida en curso.');
+  }
+
+  private currentRound(room: Room, roundId: unknown): Round {
+    const round = this.repo.roundAt(room.id, room.currentRound);
+    return round && round.id === roundId ? round : fail('STALE_ROUND', 'Esa ronda ya ha pasado.');
+  }
+
+  private openRound(room: Room, position: number): void {
+    const { voteTimeLimit } = room.settings;
+    room.phase = 'voting';
+    room.paused = false;
+    room.currentRound = position;
+    room.deadline = voteTimeLimit ? this.now() + voteTimeLimit * 1000 : null;
+    room.remainingMs = null;
+    this.repo.saveRoom(room);
+  }
+
+  /** Cierra la ronda si se acabó el tiempo o no queda nadie a quien esperar. */
+  private closeIfComplete(room: Room): boolean {
+    if (room.phase !== 'voting' || room.paused) return false;
+    const now = this.now();
+    if (room.deadline === null || now < room.deadline) {
+      const round = this.repo.roundAt(room.id, room.currentRound)!;
+      const voted = new Set(this.repo.votes(round.id).map((v) => v.voterId));
+      if (voted.size === 0) return false;
+      const waiting = this.activePlayers(room.id).some(
+        (p) => !voted.has(p.id) && this.presence.offlineFor(p.id, now) < this.config.voteGraceMs,
+      );
+      if (waiting) return false;
+    }
+    this.close(room);
+    return true;
+  }
+
+  private close(room: Room): void {
+    const round = this.repo.roundAt(room.id, room.currentRound)!;
+    const votes = this.repo.votes(round.id);
+    this.repo.saveResult(round.id, tally(this.activePlayers(room.id), votes.map((v) => v.targetId)));
+    room.phase = 'results';
+    room.deadline = null;
+    room.remainingMs = null;
+    this.repo.saveRoom(room);
+  }
+
+  private finish(room: Room): void {
+    room.phase = 'finished';
+    room.paused = false;
+    room.deadline = null;
+    room.remainingMs = null;
+    this.repo.saveRoom(room);
+  }
+
+  private removePlayer(room: Room, target: Player, status: 'left' | 'kicked'): void {
+    this.repo.setPlayerStatus(target.id, status);
+    if (status === 'kicked' && room.phase === 'lobby') this.repo.deleteQuestionsBy(target.id);
+    if (room.phase === 'voting') {
+      // Quien le hubiera votado recupera su voto para elegir a otra persona.
+      const round = this.repo.roundAt(room.id, room.currentRound)!;
+      this.repo.deleteVotesInvolving(round.id, target.id);
+    }
+    this.ensureHost(room);
+    this.repo.touchRoom(room.id);
+    this.closeIfComplete(room);
+  }
+
+  /** La sala siempre debe tener como administrador a alguien que siga dentro. */
+  private ensureHost(room: Room): void {
+    const active = this.activePlayers(room.id);
+    if (!active.length || active.some((p) => p.id === room.hostId)) return;
+    const heir = active.find((p) => this.presence.isConnected(p.id)) ?? active[0]!;
+    room.hostId = heir.id;
+    this.repo.saveRoom(room);
+  }
+
+  private transferAbsentHost(room: Room): boolean {
+    if (this.presence.offlineFor(room.hostId, this.now()) < this.config.hostTransferMs) return false;
+    const heir = this.activePlayers(room.id).find((p) => this.presence.isConnected(p.id));
+    if (!heir) return false;
+    room.hostId = heir.id;
+    this.repo.saveRoom(room);
+    return true;
+  }
+}

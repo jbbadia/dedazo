@@ -1,0 +1,324 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, afterEach, beforeEach, describe, test } from 'node:test';
+import { io, type Socket } from 'socket.io-client';
+import { createApp } from '../server/src/app.ts';
+import { loadConfig, type Config } from '../server/src/config.ts';
+import type { RoomState, Session } from '../shared/types.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'dedazo-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+let app: ReturnType<typeof createApp>;
+let config: Config;
+let url: string;
+let clients: Client[] = [];
+let run = 0;
+
+async function boot(overrides: Partial<Config> = {}) {
+  config = { ...loadConfig({}), databaseFile: join(dir, `${++run}.db`), accessPerMinute: 500, actionsPer5s: 500, voteGraceMs: 5_000, ...overrides };
+  await listen();
+}
+async function listen() {
+  app = createApp(config);
+  await new Promise<void>((resolve) => app.server.listen(0, resolve));
+  url = `http://localhost:${(app.server.address() as AddressInfo).port}`;
+}
+
+/** Jugador simulado: emite como el navegador y recuerda el último estado recibido. */
+class Client {
+  socket: Socket;
+  state!: RoomState;
+  session!: Session;
+  ended: string | null = null;
+
+  constructor() {
+    this.socket = io(url, { transports: ['websocket'], reconnection: false });
+    this.socket.on('state', (s) => (this.state = s));
+    this.socket.on('session:ended', (p) => (this.ended = p.reason));
+    clients.push(this);
+  }
+
+  async send(event: string, payload: unknown = {}): Promise<any> {
+    return this.socket.timeout(3000).emitWithAck(event, payload);
+  }
+  async ok(event: string, payload: unknown = {}) {
+    const reply = await this.send(event, payload);
+    assert.ok(reply.ok, `${event}: ${reply.error}`);
+    return reply.data;
+  }
+  async refused(event: string, payload: unknown, code: string) {
+    const reply = await this.send(event, payload);
+    assert.equal(reply.ok, false, `${event} debería rechazarse (${code})`);
+    assert.equal(reply.code, code, reply.error);
+  }
+  async until(check: (s: RoomState) => unknown, ms = 3000) {
+    const end = Date.now() + ms;
+    while (!(this.state && check(this.state))) {
+      assert.ok(Date.now() < end, `estado no alcanzado: ${JSON.stringify(this.state?.round ?? this.state?.phase)}`);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    return this.state;
+  }
+  id() {
+    return this.state.meId;
+  }
+}
+
+async function room(names = ['Carlos', 'Pablo', 'Marcos']) {
+  const host = new Client();
+  host.session = await host.ok('room:create', { nickname: names[0] });
+  await host.until((s) => s.password);
+  const players = [host];
+  for (const nickname of names.slice(1)) {
+    const c = new Client();
+    c.session = await c.ok('room:join', { code: host.state.code, password: host.state.password, nickname });
+    players.push(c);
+  }
+  await Promise.all(players.map((p) => p.until((s) => s.players.length === names.length)));
+  return players;
+}
+
+async function writeQuestions(players: Client[], each = 4) {
+  for (const [i, p] of players.entries()) {
+    for (let q = 0; q < each; q++) await p.ok('question:add', { text: `haga la cosa ${i}-${q}` });
+  }
+}
+
+async function startGame(players: Client[]) {
+  await players[0]!.ok('game:start');
+  await Promise.all(players.map((p) => p.until((s) => s.phase === 'voting')));
+}
+
+describe('partida en tiempo real', () => {
+  beforeEach(() => boot());
+  afterEach(async () => {
+    clients.forEach((c) => c.socket.close());
+    clients = [];
+    await app.close();
+  });
+
+  test('acceso a salas privadas', async () => {
+    const [host, , ] = await room();
+    const { code, password } = host!.state;
+    const intruder = new Client();
+    await intruder.refused('room:join', { code, password: 'ZZZZZZ', nickname: 'Eva' }, 'BAD_CREDENTIALS');
+    await intruder.refused('room:join', { code: 'NOPE22', password, nickname: 'Eva' }, 'BAD_CREDENTIALS');
+    await intruder.refused('room:join', { code, password, nickname: ' pablo ' }, 'NICKNAME_TAKEN');
+    await intruder.refused('question:add', { text: 'cuele algo' }, 'SESSION_INVALID');
+    await intruder.refused('session:resume', { token: 'inventado' }, 'SESSION_INVALID');
+
+    await host!.ok('settings:update', { maxPlayers: 3 });
+    await intruder.refused('room:join', { code, password, nickname: 'Eva' }, 'ROOM_FULL');
+  });
+
+  test('solo el administrador controla y los datos ajenos no se filtran', async () => {
+    const [host, guest] = await room();
+    assert.equal(guest!.state.password, null);
+    await guest!.refused('game:start', {}, 'FORBIDDEN');
+    await guest!.refused('settings:update', { allowSelfVote: true }, 'FORBIDDEN');
+    await guest!.refused('player:kick', { playerId: host!.id() }, 'FORBIDDEN');
+    await host!.ok('question:add', { text: 'guarde un secreto' });
+    await guest!.until((s) => s.totalQuestions === 1);
+    assert.deepEqual(guest!.state.myQuestions, []);
+  });
+
+  test('preguntas: mínimo, duplicados, edición y propiedad', async () => {
+    const [host, guest, third] = await room();
+    await host!.ok('question:add', { text: '¿Quién es más probable que se case primero?' });
+    await guest!.refused('question:add', { text: 'SE CASE, primero' }, 'DUPLICATE');
+    await guest!.refused('question:add', { text: '   ' }, 'INVALID_QUESTION');
+    const mine = (await host!.until((s) => s.myQuestions.length === 1)).myQuestions[0]!;
+    await guest!.refused('question:delete', { id: mine.id }, 'NOT_FOUND');
+    await host!.ok('question:update', { id: mine.id, text: 'acabe detenido' });
+    await guest!.ok('question:add', { text: 'se case primero' });
+    await host!.ok('question:delete', { id: mine.id });
+    await host!.refused('game:start', {}, 'NOT_READY');
+
+    await writeQuestions([host!, guest!, third!]);
+    await host!.until((s) => s.startBlockers.length === 0);
+  });
+
+  test('partida completa: votos secretos, cierre automático, sin repeticiones y resumen', async () => {
+    const players = await room();
+    const [host, pablo, marcos] = players as [Client, Client, Client];
+    await writeQuestions(players);
+    await startGame(players);
+    await pablo.refused('question:add', { text: 'llegue tarde' }, 'GAME_STARTED');
+
+    const late = new Client();
+    await late.refused('room:join', { code: host.state.code, password: host.state.password, nickname: 'Tarde' }, 'GAME_STARTED');
+
+    const seen = new Set<string>();
+    for (let n = 1; n <= 12; n++) {
+      await Promise.all(players.map((p) => p.until((s) => s.phase === 'voting' && s.round?.number === n)));
+      const round = host.state.round!;
+      seen.add(round.text);
+
+      await host.refused('vote:cast', { roundId: round.id, targetId: host.id() }, 'SELF_VOTE');
+      await host.ok('vote:cast', { roundId: round.id, targetId: pablo.id() });
+      await host.refused('vote:cast', { roundId: round.id, targetId: marcos.id() }, 'ALREADY_VOTED');
+      await marcos.until((s) => s.round?.votedCount === 1);
+      assert.equal(marcos.state.round!.myVote, null);
+      assert.equal(marcos.state.round!.result, null);
+      assert.deepEqual(marcos.state.round!.votedIds, [host.id()]);
+      await host.refused('round:next', { roundId: round.id }, 'INVALID');
+
+      await Promise.all([
+        pablo.ok('vote:cast', { roundId: round.id, targetId: marcos.id() }),
+        marcos.ok('vote:cast', { roundId: round.id, targetId: pablo.id() }),
+      ]);
+      const state = await marcos.until((s) => s.phase === 'results');
+      assert.deepEqual(state.round!.result!.winnerIds, [pablo.id()]);
+      assert.equal(state.round!.result!.ranking[0]!.percent, 66.7);
+
+      await marcos.refused('vote:cast', { roundId: round.id, targetId: pablo.id() }, 'ROUND_CLOSED');
+      await marcos.refused('round:next', { roundId: round.id }, 'FORBIDDEN');
+      await host.ok('round:next', { roundId: round.id });
+      if (n < 12) await host.refused('round:next', { roundId: round.id }, 'STALE_ROUND');
+    }
+
+    assert.equal(seen.size, 12);
+    const final = (await pablo.until((s) => s.phase === 'finished')).final!;
+    assert.equal(final.roundsPlayed, 12);
+    assert.equal(final.totalVotes, 36);
+    assert.deepEqual(final.topPlayerIds, [pablo.id()]);
+
+    await host.ok('game:lobby');
+    await pablo.until((s) => s.phase === 'lobby' && s.totalQuestions === 0);
+  });
+
+  test('pausa, cierre manual y final anticipado', async () => {
+    const players = await room();
+    const [host, pablo] = players as [Client, Client, Client];
+    await writeQuestions(players);
+    await startGame(players);
+    const round = host.state.round!;
+
+    await host.ok('game:pause');
+    await pablo.until((s) => s.paused);
+    await pablo.refused('vote:cast', { roundId: round.id, targetId: host.id() }, 'PAUSED');
+    await host.ok('game:resume');
+    await pablo.refused('round:close', { roundId: round.id }, 'FORBIDDEN');
+    await pablo.ok('vote:cast', { roundId: round.id, targetId: host.id() });
+    await host.ok('round:close', { roundId: round.id });
+    await pablo.until((s) => s.phase === 'results');
+    await host.ok('game:end');
+    const final = (await pablo.until((s) => s.phase === 'finished')).final!;
+    assert.equal(final.roundsPlayed, 1);
+    assert.equal(final.roundsPlanned, 12);
+  });
+
+  test('expulsar durante la votación devuelve los votos afectados', async () => {
+    const players = await room(['Carlos', 'Pablo', 'Marcos', 'Lucía']);
+    const [host, pablo, marcos, lucia] = players as [Client, Client, Client, Client];
+    await writeQuestions(players);
+    await startGame(players);
+    const round = host.state.round!;
+    await host.ok('vote:cast', { roundId: round.id, targetId: lucia.id() });
+    await host.ok('player:kick', { playerId: lucia.id() });
+    await host.until((s) => s.players.length === 3 && s.round!.myVote === null);
+    assert.ok(lucia.ended);
+    await lucia.refused('vote:cast', { roundId: round.id, targetId: host.id() }, 'SESSION_INVALID');
+    const again = new Client();
+    await again.refused('session:resume', { token: lucia.session.token }, 'SESSION_INVALID');
+
+    await host.ok('vote:cast', { roundId: round.id, targetId: pablo.id() });
+    await pablo.ok('vote:cast', { roundId: round.id, targetId: host.id() });
+    await marcos.ok('vote:cast', { roundId: round.id, targetId: pablo.id() });
+    await host.until((s) => s.phase === 'results');
+  });
+
+  test('desconexión, reconexión y relevo del administrador', async () => {
+    const players = await room();
+    const [host, pablo, marcos] = players as [Client, Client, Client];
+    await writeQuestions(players);
+    await startGame(players);
+    const round = host.state.round!;
+    await marcos.ok('vote:cast', { roundId: round.id, targetId: pablo.id() });
+
+    marcos.socket.close();
+    await host.until((s) => s.players.some((p) => p.nickname === 'Marcos' && !p.connected));
+    const back = new Client();
+    await back.ok('session:resume', { token: marcos.session.token });
+    await back.until((s) => s.round?.myVote === pablo.id());
+    await back.refused('vote:cast', { roundId: round.id, targetId: host.id() }, 'ALREADY_VOTED');
+
+    await host.ok('room:leave');
+    await pablo.until((s) => s.hostId === pablo.id() && s.password !== null);
+  });
+
+  test('tiempo límite', async () => {
+    const players = await room();
+    const [host] = players as [Client];
+    await writeQuestions(players, 4);
+    await host.ok('settings:update', { voteTimeLimit: 10 });
+    await startGame(players);
+    assert.ok(host.state.round!.remainingMs! > 9000);
+    const state = await host.until((s) => s.phase === 'results', 12_000);
+    assert.deepEqual(state.round!.result!.winnerIds, []);
+  });
+
+  test('ajustes: voto propio, votantes ocultos y sin reingreso', async () => {
+    const players = await room();
+    const [host, pablo, marcos] = players as [Client, Client, Client];
+    await host.ok('settings:update', { allowSelfVote: true, showWhoVoted: false, allowRejoin: false, minQuestions: 1 });
+    await host.refused('settings:update', { minQuestions: 99 }, 'INVALID');
+    await writeQuestions(players, 1);
+    await startGame(players);
+    const round = host.state.round!;
+    await host.ok('vote:cast', { roundId: round.id, targetId: host.id() });
+    await pablo.until((s) => s.round?.votedCount === 1);
+    assert.equal(pablo.state.round!.votedIds, null);
+
+    await marcos.ok('room:leave');
+    const again = new Client();
+    await again.refused('session:resume', { token: marcos.session.token }, 'SESSION_INVALID');
+    await again.refused('room:join', { code: host.state.code, password: host.state.password, nickname: 'Marcos' }, 'NICKNAME_TAKEN');
+  });
+
+  test('la partida sobrevive a un reinicio del servidor', async () => {
+    const players = await room();
+    const [host, pablo] = players as [Client, Client, Client];
+    await writeQuestions(players);
+    await startGame(players);
+    const round = host.state.round!;
+    await host.ok('vote:cast', { roundId: round.id, targetId: pablo.id() });
+
+    clients.forEach((c) => c.socket.close());
+    await app.close();
+    await listen();
+
+    const back = new Client();
+    await back.ok('session:resume', { token: host.session.token });
+    const state = await back.until((s) => s.phase === 'voting');
+    assert.equal(state.round!.id, round.id);
+    assert.equal(state.round!.myVote, pablo.id());
+  });
+});
+
+describe('ausencias', () => {
+  afterEach(async () => {
+    clients.forEach((c) => c.socket.close());
+    clients = [];
+    await app.close();
+  });
+
+  test('la votación no se bloquea por quien se ha ido, ni la sala sin administrador', async () => {
+    await boot({ voteGraceMs: 300, hostTransferMs: 600 });
+    const players = await room();
+    const [host, pablo, marcos] = players as [Client, Client, Client];
+    await writeQuestions(players);
+    await startGame(players);
+    const round = host.state.round!;
+    await pablo.ok('vote:cast', { roundId: round.id, targetId: marcos.id() });
+    await marcos.ok('vote:cast', { roundId: round.id, targetId: pablo.id() });
+    const hostId = host.id();
+    host.socket.close();
+    await pablo.until((s) => s.phase === 'results');
+    await pablo.until((s) => s.hostId !== hostId);
+  });
+});

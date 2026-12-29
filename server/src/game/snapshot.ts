@@ -1,0 +1,93 @@
+import type { RoomState, RoundView } from '../../../shared/types.ts';
+import type { Player, Repository, Room } from '../db/repository.ts';
+import type { Presence } from '../realtime/presence.ts';
+import { finalStats } from './rules.ts';
+import type { GameService } from './service.ts';
+
+/**
+ * Construye lo que ve cada jugador. Es la frontera de privacidad: aquí se decide qué
+ * sale del servidor (ni votos ajenos, ni preguntas ajenas, ni la contraseña a invitados).
+ */
+export function buildStates(
+  repo: Repository,
+  presence: Presence,
+  service: GameService,
+  roomId: string,
+  now = Date.now(),
+): Map<string, RoomState> {
+  const states = new Map<string, RoomState>();
+  const room = repo.roomById(roomId);
+  if (!room) return states;
+
+  const players = repo.players(roomId);
+  const active = players.filter((p) => p.status === 'active');
+  const activeIds = new Set(active.map((p) => p.id));
+  const questions = repo.questions(roomId);
+  const startBlockers = room.phase === 'lobby' ? service.startBlockers(room, players) : [];
+  const final =
+    room.phase === 'finished' ? finalStats(players, repo.rounds(roomId), repo.roundCount(roomId)) : null;
+
+  const playerViews = active.map((p) => {
+    const questionCount = questions.filter((q) => q.authorId === p.id).length;
+    return {
+      id: p.id,
+      nickname: p.nickname,
+      avatar: p.avatar,
+      status: p.status,
+      connected: presence.isConnected(p.id),
+      isHost: p.id === room.hostId,
+      questionCount,
+      ready: questionCount >= room.settings.minQuestions,
+    };
+  });
+
+  const round = roundContext(repo, room, active, now);
+
+  for (const me of active) {
+    states.set(me.id, {
+      code: room.code,
+      password: me.id === room.hostId ? room.password : null,
+      phase: room.phase,
+      paused: room.paused,
+      settings: room.settings,
+      meId: me.id,
+      hostId: room.hostId,
+      players: playerViews,
+      myQuestions:
+        room.phase === 'lobby'
+          ? questions.filter((q) => q.authorId === me.id).map(({ id, text }) => ({ id, text }))
+          : [],
+      totalQuestions: questions.filter((q) => activeIds.has(q.authorId)).length,
+      startBlockers,
+      round: round && round(me),
+      final,
+    });
+  }
+  return states;
+}
+
+function roundContext(repo: Repository, room: Room, active: Player[], now: number): ((me: Player) => RoundView) | null {
+  if (room.phase !== 'voting' && room.phase !== 'results') return null;
+  const round = repo.roundAt(room.id, room.currentRound);
+  if (!round) return null;
+
+  const votes = repo.votes(round.id);
+  const total = repo.roundCount(room.id);
+  const activeIds = new Set(active.map((p) => p.id));
+  const votedIds = votes.map((v) => v.voterId).filter((id) => activeIds.has(id));
+  const remainingMs = room.paused ? room.remainingMs : room.deadline === null ? null : Math.max(0, room.deadline - now);
+
+  return (me) => ({
+    id: round.id,
+    number: round.position,
+    total,
+    text: round.text,
+    candidateIds: active.filter((p) => room.settings.allowSelfVote || p.id !== me.id).map((p) => p.id),
+    myVote: votes.find((v) => v.voterId === me.id)?.targetId ?? null,
+    votedCount: votedIds.length,
+    voterCount: active.length,
+    votedIds: room.settings.showWhoVoted ? votedIds : null,
+    remainingMs: room.phase === 'voting' ? remainingMs : null,
+    result: room.phase === 'results' ? round.result : null,
+  });
+}
