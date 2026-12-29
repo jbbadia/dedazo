@@ -17,6 +17,20 @@ export function validateNickname(input: unknown): Validated {
   return { ok: true, value };
 }
 
+export type RocioKind = 'perra' | 'humana';
+
+const ROCIO_SUFFIX = /\s*\((perr[oa]|human[oa])\)$/i;
+// Rocío, Roci, Rocy, Rochi, Rocito, Rosío, Chío…
+const ROCIO_WORD = /^(ro+c+h?i+(o+|a+|ito|ita|to|ta|tin|tina)?|ro+c+y+|ro+[sz]i+o+|chi+o+)$/;
+
+export const isRocio = (name: string): boolean =>
+  comparisonKey(name.replace(ROCIO_SUFFIX, ''))
+    .split(' ')
+    .some((word) => ROCIO_WORD.test(word.replace(/\d+$/, '').replace(/0/g, 'o').replace(/1/g, 'i')));
+
+/** Añade a un nombre tipo Rocío si es la perra o una humana. */
+export const rocioName = (name: string, kind: RocioKind): string => `${name.replace(ROCIO_SUFFIX, '')} (${kind})`;
+
 /** Deja solo el final de la pregunta: "se case primero". */
 export function validateQuestion(input: unknown): Validated {
   const value = clean(input)

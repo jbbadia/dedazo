@@ -96,8 +96,8 @@ export function attachGateway({ io, repo, service, presence, config }: Deps): ()
         return entry.session;
       });
 
-    enter('room:create', (p) => service.createRoom(p.nickname));
-    enter('room:join', (p) => service.join(p.code, p.password, p.nickname));
+    enter('room:create', (p) => service.createRoom(p.nickname, p.rocio));
+    enter('room:join', (p) => service.join(p.code, p.password, p.nickname, p.rocio));
     enter('session:resume', (p) => service.resume(p.token));
 
     // Acciones dentro de una sala

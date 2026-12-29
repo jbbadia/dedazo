@@ -125,6 +125,18 @@ describe('partida en tiempo real', () => {
     await app.close();
   });
 
+  test('quien se llama Rocío aclara si es perra o humana', async () => {
+    const host = new Client();
+    await host.refused('room:create', { nickname: 'Rocío' }, 'ROCIO');
+    assert.equal((await host.ok('room:create', { nickname: 'Rocío', rocio: 'humana' })).nickname, 'Rocío (humana)');
+    await host.until((s) => s.password);
+    const { code, password } = host.state;
+    const guest = new Client();
+    await guest.refused('room:join', { code, password, nickname: 'rocio', rocio: 'gata' }, 'ROCIO');
+    assert.equal((await guest.ok('room:join', { code, password, nickname: 'Rocio', rocio: 'perra' })).nickname, 'Rocio (perra)');
+    await host.until((s) => s.players.some((p) => p.nickname === 'Rocio (perra)'));
+  });
+
   test('acceso a salas privadas', async () => {
     const [host, , ] = await room();
     const { code, password } = host!.state;

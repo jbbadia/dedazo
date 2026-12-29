@@ -235,8 +235,8 @@ export type Ack<T = undefined> =
   | { ok: false; error: string; code: string };
 
 export interface ClientToServerEvents {
-  'room:create': (p: { nickname: string }, ack: (r: Ack<Session>) => void) => void;
-  'room:join': (p: { code: string; password: string; nickname: string }, ack: (r: Ack<Session>) => void) => void;
+  'room:create': (p: { nickname: string; rocio?: 'perra' | 'humana' }, ack: (r: Ack<Session>) => void) => void;
+  'room:join': (p: { code: string; password: string; nickname: string; rocio?: 'perra' | 'humana' }, ack: (r: Ack<Session>) => void) => void;
   'session:resume': (p: { token: string }, ack: (r: Ack<Session>) => void) => void;
   'room:leave': (p: {}, ack: (r: Ack) => void) => void;
   'question:add': (p: { text: string }, ack: (r: Ack) => void) => void;

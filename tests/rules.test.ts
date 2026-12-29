@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { powersFor } from '../shared/constants.ts';
 import { finalStats, shuffle, tally } from '../server/src/game/rules.ts';
-import { comparisonKey, validateNickname, validateQuestion } from '../shared/validation.ts';
+import { comparisonKey, isRocio, rocioName, validateNickname, validateQuestion } from '../shared/validation.ts';
 
 const people = ['Carlos', 'Pablo', 'Marcos'].map((nickname, i) => ({ id: nickname, nickname, avatar: i, status: 'active' as const }));
 const votes = (c: number, p: number, m: number) => [
@@ -68,4 +68,13 @@ test('nombres', () => {
   assert.equal(validateNickname(' A ').ok, false);
   assert.equal(validateNickname(42).ok, false);
   assert.deepEqual(validateNickname('  Ana\u200b  María '), { ok: true, value: 'Ana María' });
+});
+
+test('nombres de Rocío', () => {
+  for (const name of ['Rocío', 'ROCIO', 'rocíoo', 'Roci', 'Rocy', 'Rochi', 'Rocito', 'Rosío', 'Chío', 'R0c1o', 'Rocío99', 'La Rocío 🐶', 'Rocío (perra)']) {
+    assert.ok(isRocio(name), name);
+  }
+  for (const name of ['Rosa', 'Rosi', 'Rocco', 'Roberto', 'Ramiro', 'Rocinante']) assert.ok(!isRocio(name), name);
+  assert.equal(rocioName('Rocío', 'perra'), 'Rocío (perra)');
+  assert.equal(rocioName('Rocío (perra)', 'humana'), 'Rocío (humana)');
 });

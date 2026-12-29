@@ -37,6 +37,14 @@ try {
   const host = await phone('host');
   await host.goto(`${url}/`);
   await shot(host, '01-inicio');
+  const rocio = await phone('rocio');
+  await rocio.goto(`${url}/#crear`);
+  await rocio.getByLabel('Tu nombre').fill('Rocío');
+  await rocio.getByRole('button', { name: 'Crear sala privada' }).click();
+  await shot(rocio, '21-rocio');
+  await rocio.getByRole('button', { name: 'Perra' }).click();
+  await rocio.locator('.lobby').waitFor();
+  assert.match(await rocio.locator('.lobby').textContent() ?? '', /Rocío \(perra\)/);
   await host.getByRole('tab', { name: 'Crear sala' }).click();
   await host.getByLabel('Tu nombre').fill('Carlos');
   await host.getByRole('button', { name: 'Crear sala privada' }).click();

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { LIMITS } from '../../../shared/constants.ts';
-import { normalizeAccess, validateNickname } from '../../../shared/validation.ts';
+import { isRocio, normalizeAccess, type RocioKind, validateNickname } from '../../../shared/validation.ts';
+import { Modal } from '../components/Modal.tsx';
 import { WakingHint } from '../components/WakingHint.tsx';
 import { readInvite } from '../lib/share.ts';
 import { savedSession } from '../lib/storage.ts';
@@ -14,21 +15,29 @@ export function Home({ send, online }: { send: Send; online: boolean }) {
   const [password, setPassword] = useState(normalizeAccess(invite.password));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [askRocio, setAskRocio] = useState(false);
   const last = savedSession.last();
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
+    void enter();
+  };
+
+  const enter = async (rocio?: RocioKind) => {
     const name = validateNickname(nickname);
     if (!name.ok) return setError(name.error);
     if (tab === 'join' && (code.length !== LIMITS.codeLength || password.length !== LIMITS.passwordLength)) {
       return setError(`El código y la contraseña tienen ${LIMITS.codeLength} caracteres.`);
     }
     setError('');
+    // Con un nombre de Rocío hay que aclarar cuál es antes de entrar.
+    if (!rocio && isRocio(name.value)) return setAskRocio(true);
+    setAskRocio(false);
     setBusy(true);
     const reply =
       tab === 'create'
-        ? await send('room:create', { nickname: name.value })
-        : await send('room:join', { code, password, nickname: name.value });
+        ? await send('room:create', { nickname: name.value, rocio })
+        : await send('room:join', { code, password, nickname: name.value, rocio });
     setBusy(false);
     if (reply.ok) history.replaceState(null, '', import.meta.env.BASE_URL);
     else setError(reply.error);
@@ -120,6 +129,15 @@ export function Home({ send, online }: { send: Send; online: boolean }) {
           {!online && <WakingHint />}
         </form>
       </section>
+
+      {askRocio && (
+        <Modal title="¿Rocío perra o humana?" onClose={() => setAskRocio(false)}>
+          <div className="stack">
+            <button className="btn primary big" onClick={() => enter('perra')}>🐶 Perra</button>
+            <button className="btn ghost big" onClick={() => enter('humana')}>🧍 Humana</button>
+          </div>
+        </Modal>
+      )}
     </main>
   );
 }

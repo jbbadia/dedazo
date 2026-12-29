@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BUTTON_MS, DEFAULT_SETTINGS, EVENTS, GIFT_SIPS, LIMITS, POWERS, powersFor } from '../../../shared/constants.ts';
 import type { PowerEvent, PowerKind, RandomEventKind, RoomSettings, Session } from '../../../shared/types.ts';
-import { comparisonKey, normalizeAccess, validateNickname, validateQuestion } from '../../../shared/validation.ts';
+import { comparisonKey, isRocio, normalizeAccess, rocioName, validateNickname, validateQuestion } from '../../../shared/validation.ts';
 import type { Config } from '../config.ts';
 import { noEffects, type Player, type Repository, type Room, type Round } from '../db/repository.ts';
 import type { Presence } from '../realtime/presence.ts';
@@ -46,8 +46,8 @@ export class GameService {
 
   // ───────────── Acceso ─────────────
 
-  createRoom(nickname: unknown): Entry {
-    const name = this.parseNickname(nickname);
+  createRoom(nickname: unknown, rocio?: unknown): Entry {
+    const name = this.parseNickname(nickname, rocio);
     return this.repo.transaction(() => {
       let code = randomAccessKey(LIMITS.codeLength);
       while (this.repo.roomByCode(code)) code = randomAccessKey(LIMITS.codeLength);
@@ -71,14 +71,14 @@ export class GameService {
     });
   }
 
-  join(code: unknown, password: unknown, nickname: unknown): Entry {
+  join(code: unknown, password: unknown, nickname: unknown, rocio?: unknown): Entry {
     return this.repo.transaction(() => {
       const room = this.repo.roomByCode(normalizeAccess(code));
       // Mismo mensaje en ambos casos para no revelar qué códigos existen.
       if (!room || !safeEqual(room.password, normalizeAccess(password))) {
         return fail('BAD_CREDENTIALS', 'Código o contraseña incorrectos.');
       }
-      const name = this.parseNickname(nickname);
+      const name = this.parseNickname(nickname, rocio);
       const key = comparisonKey(name);
       const players = this.repo.players(room.id);
       const activeCount = players.filter((p) => p.status === 'active').length;
@@ -634,9 +634,12 @@ export class GameService {
 
   // ───────────── Internos ─────────────
 
-  private parseNickname(input: unknown): string {
+  private parseNickname(input: unknown, rocio: unknown): string {
     const result = validateNickname(input);
-    return result.ok ? result.value : fail('INVALID_NICKNAME', result.error);
+    if (!result.ok) return fail('INVALID_NICKNAME', result.error);
+    if (!isRocio(result.value)) return result.value;
+    if (rocio !== 'perra' && rocio !== 'humana') return fail('ROCIO', '¿Rocío perra o humana? Recarga la página para elegir.');
+    return rocioName(result.value, rocio);
   }
 
   private parseQuestion(input: unknown): string {
