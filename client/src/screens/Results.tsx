@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { RoundView } from '../../../shared/types.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { Confetti } from '../components/Confetti.tsx';
+import { Rocio } from '../components/Rocio.tsx';
 import { drinkOrder } from '../lib/drinks.ts';
 import type { Send, Snapshot } from '../net/useGame.ts';
 
@@ -30,8 +31,8 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
   if (!revealed) {
     return (
       <div className="suspense" role="status">
-        <span aria-hidden>👉</span>
-        <p>Y el dedo señala a…</p>
+        <Rocio size={120} className="sniffing" />
+        <p>Rocío está olfateando al culpable…</p>
       </div>
     );
   }
@@ -41,7 +42,7 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
       {winners.length > 0 && <Confetti />}
       <section className="winners">
         {winners.length === 0 ? (
-          <p className="muted">Nadie ha votado en esta ronda. 🦗</p>
+          <p className="muted">Nadie ha votado. Rocío se ha quedado dormida. 💤</p>
         ) : (
           <>
             {winners.length > 1 && <p className="tie">¡Empate!</p>}
@@ -62,8 +63,12 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
       {state.settings.drinkMode && winners.length > 0 && (
         <p className={`drink ${result.winnerIds.includes(state.meId) ? 'me' : ''}`}>
           {result.winnerIds.includes(state.meId) && <strong>¡Te toca! </strong>}
-          🍻 {drinkOrder(winners.map((w) => w.nickname), state.settings.sips)}
+          🐾 Orden de Rocío: {drinkOrder(winners.map((w) => w.nickname), state.settings.sips)}
         </p>
+      )}
+
+      {state.settings.drinkMode && round.number % 5 === 0 && (
+        <p className="drink toast-rocio">🐶 <strong>Ronda de Rocío:</strong> ¡brindis por la jefa, bebe todo el mundo!</p>
       )}
 
       <ol className="ranking">

@@ -1,6 +1,6 @@
 # Fábrica de Verdes 🍻 — ¿Quién es más probable que…?
 
-Juego multijugador en tiempo real para jugar con amigos desde el móvil: sala privada con código y contraseña, preguntas escritas por los propios jugadores, votación secreta, resumen final y modo bebida (bebe quien salga elegido; se puede desactivar).
+Juego multijugador en tiempo real para jugar con amigos desde el móvil: sala privada con código y contraseña, preguntas escritas por los propios jugadores, votación secreta, resumen final y modo bebida (bebe quien salga elegido; se puede desactivar). Con Rocío como jefa de producción: olfatea al culpable y cada 5 rondas hay brindis en su honor.
 
 ## Jugar fuera de casa
 

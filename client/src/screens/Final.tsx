@@ -31,7 +31,7 @@ export function Final({ state, send }: { state: Snapshot; send: Send }) {
         <h1>¡Se acabó!</h1>
         {top.length > 0 ? (
           <>
-            <p className="muted">{top.length > 1 ? 'Lo más verde de la noche (empate)' : 'Lo más verde de la noche'}</p>
+            <p className="muted">{top.length > 1 ? 'Rocío nombra Verdes del mes (empate)' : 'Rocío nombra Verde del mes'}</p>
             <div className="winner-row">
               {top.map((s) => (
                 <div className="winner" key={s.playerId}>
@@ -42,6 +42,7 @@ export function Final({ state, send }: { state: Snapshot; send: Send }) {
                 </div>
               ))}
             </div>
+            <p className="stamp">🐾 Firmado: Rocío</p>
           </>
         ) : (
           <p className="muted">No ha habido votos en esta partida.</p>

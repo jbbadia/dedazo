@@ -5,6 +5,7 @@ import { Avatar } from '../components/Avatar.tsx';
 import { Countdown } from '../components/Countdown.tsx';
 import { ConfirmButton, Modal } from '../components/Modal.tsx';
 import { PlayerList } from '../components/PlayerList.tsx';
+import { Rocio } from '../components/Rocio.tsx';
 import type { Send, Snapshot } from '../net/useGame.ts';
 import { Results } from './Results.tsx';
 
@@ -42,8 +43,9 @@ export function Game({ state, send }: { state: Snapshot; send: Send }) {
       {state.paused && (
         <div className="paused" role="status">
           <div className="card">
-            <span className="big-emoji">⏸️</span>
+            <Rocio />
             <h2>Partida en pausa</h2>
+            <p className="muted small">Rocío ha salido a hacer pis. 🌳</p>
             {amHost ? (
               <button className="btn primary big" onClick={() => send('game:resume', {})}>Reanudar</button>
             ) : (

@@ -52,6 +52,7 @@ export function Home({ send, online }: { send: Send; online: boolean }) {
           ¿Quién es <mark>más probable</mark> que…?
         </h1>
         <p className="muted">Escribid las preguntas, votad en secreto y que beba quien salga 🍻</p>
+        <p className="boss">🐾 Jefa de producción: <strong>Rocío</strong> (pluriempleada: también es azafata)</p>
       </header>
 
       <section className="card">

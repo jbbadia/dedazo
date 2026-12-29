@@ -8,6 +8,6 @@ export function WakingHint() {
     return () => clearTimeout(id);
   }, []);
   return slow ? (
-    <p className="muted small" role="status">Despertando el servidor… puede tardar un minuto.</p>
+    <p className="muted small" role="status">Despertando a Rocío… puede tardar un minuto. 💤</p>
   ) : null;
 }
