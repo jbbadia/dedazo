@@ -22,6 +22,12 @@ export interface Config {
   trustProxy: boolean;
   /** Webs de otros dominios que pueden conectarse (la de GitHub Pages). */
   allowedOrigins: string[];
+  /** Probabilidad de que una ronda traiga un evento sorpresa (0 a 1). */
+  eventChance: number;
+  /** El evento salta en un momento al azar dentro de este margen tras abrir la ronda. */
+  eventDelayMs: [number, number];
+  /** Solo para pruebas: fuerza qué evento sale. */
+  forceEvent?: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -35,6 +41,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     accessPerMinute: int(env.ACCESS_PER_MINUTE, 60),
     actionsPer5s: int(env.ACTIONS_PER_5S, 40),
     trustProxy: env.TRUST_PROXY === '1',
+    eventChance: int(env.EVENT_CHANCE, 0.3),
+    eventDelayMs: [4_000, 20_000],
+    forceEvent: env.FORCE_EVENT,
     allowedOrigins: (env.ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean),
   };
 }

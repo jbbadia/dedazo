@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BUTTON_MS, POWERS } from '../../../shared/constants.ts';
+import { BOMB_MS, BUTTON_MS, POWERS } from '../../../shared/constants.ts';
 import { Modal } from '../components/Modal.tsx';
 import { Rocio } from '../components/Rocio.tsx';
 import { drinkOrder, sipsLabel } from '../lib/drinks.ts';
@@ -7,11 +7,12 @@ import type { Send, Snapshot } from '../net/useGame.ts';
 
 const seenKey = (code: string) => `rociobable.poder:${code}`;
 
-const wasSeen = (code: string) => {
+/** Guarda qué poder se ha avisado: si robas otro, se vuelve a avisar. */
+const seenPower = (code: string) => {
   try {
-    return sessionStorage.getItem(seenKey(code)) !== null;
+    return sessionStorage.getItem(seenKey(code));
   } catch {
-    return false;
+    return null;
   }
 };
 
@@ -26,18 +27,17 @@ export function forgetPowerReveal(code: string) {
 
 /** Aviso a pantalla completa del poder que te ha tocado, una vez por partida. */
 export function PowerReveal({ state }: { state: Snapshot }) {
-  const [seen, setSeen] = useState(() => wasSeen(state.code));
+  const [seen, setSeen] = useState(() => seenPower(state.code));
   const mine = state.myPower;
-  // El botón de emergencia tiene prioridad sobre este aviso.
-  const alarm = state.event?.kind === 'button' && state.event.loserIds === null;
-  if (!mine || mine.used || seen || alarm) return null;
+  // El botón y la bomba tienen prioridad sobre este aviso.
+  const alarm = (state.event?.kind === 'button' && state.event.loserIds === null) || (state.bomb && state.bomb.loserId === null);
+  if (!mine || mine.used || mine.kind === 'robbed' || mine.kind === 'missed' || seen === mine.kind || alarm) return null;
   const power = POWERS[mine.kind];
-  const voting = mine.kind === 'shield' || mine.kind === 'double';
 
   const close = () => {
-    setSeen(true);
+    setSeen(mine.kind);
     try {
-      sessionStorage.setItem(seenKey(state.code), '1');
+      sessionStorage.setItem(seenKey(state.code), mine.kind);
     } catch {
       // Si no se puede guardar, se volverá a mostrar al recargar.
     }
@@ -46,13 +46,11 @@ export function PowerReveal({ state }: { state: Snapshot }) {
   return (
     <div className="paused reveal" role="alertdialog" aria-label="Te ha tocado un poder">
       <div className="card">
-        <p className="muted">Te ha tocado un poder</p>
+        <p className="muted">{seen ? 'Tu botín' : 'Te ha tocado un poder'}</p>
         <span className="big-emoji" aria-hidden>{power.icon}</span>
         <h2>{power.name}</h2>
         <p>{power.help}</p>
-        <p className="muted small">
-          {voting ? 'Úsalo mientras se vota.' : 'Úsalo cuando quieras durante la partida.'} Solo una vez.
-        </p>
+        <p className="muted small">Actívalo antes de votar; después no vale. Solo una vez.</p>
         <p className="secret">🤫 Es secreto: no se lo enseñes a nadie.</p>
         <button className="btn primary big" onClick={close}>Entendido</button>
       </div>
@@ -65,9 +63,27 @@ export function PowerCard({ state, send }: { state: Snapshot; send: Send }) {
   const [open, setOpen] = useState(false);
   const mine = state.myPower;
   if (!mine) return null;
+  const active = [
+    state.myShield && '🛡️ Escudo activado para esta ronda.',
+    state.myTrap && '🪤 Tu trampa está puesta.',
+    state.myQuestion && '🎤 Ve pensando la pregunta para quien te vote.',
+  ].filter(Boolean);
+  const notes = active.map((text) => <p key={text as string} className="muted small center">{text}</p>);
+
+  if (mine.kind === 'robbed' || mine.kind === 'missed') {
+    return (
+      <>
+        <p className="muted small center">
+          {mine.kind === 'robbed' ? '💸 Te han robado el poder.' : '💨 Tu robo ha fallado: no tenía nada que quitar.'}
+        </p>
+        {notes}
+      </>
+    );
+  }
+
   const power = POWERS[mine.kind];
-  const onlyVoting = mine.kind === 'shield' || mine.kind === 'double';
-  const wrongMoment = onlyVoting && state.phase !== 'voting';
+  const tooLate = state.phase !== 'voting' || state.round?.myVote != null;
+  const needsTarget = mine.kind === 'order' || mine.kind === 'steal';
   const use = (targetId?: string) => {
     setOpen(false);
     send('power:use', { targetId });
@@ -78,23 +94,25 @@ export function PowerCard({ state, send }: { state: Snapshot; send: Send }) {
       <button className="power" disabled={mine.used || state.paused} onClick={() => setOpen(true)}>
         <span aria-hidden>{power.icon}</span>
         <span>
-          <small>{mine.used ? 'Poder gastado' : 'Tu poder secreto'}</small>
+          <small>{mine.used ? 'Poder gastado' : tooLate ? 'Actívalo antes de votar' : 'Tu poder secreto'}</small>
           <strong>{power.name}</strong>
         </span>
       </button>
-      {state.myShield && <p className="muted small center">🛡️ Escudo activado para esta ronda.</p>}
+      {notes}
       {open && !mine.used && (
         <Modal title={`${power.icon} ${power.name}`} onClose={() => setOpen(false)}>
-          <p className="muted">{power.help} Solo se puede usar una vez por partida. 🤫 Es secreto.</p>
-          {wrongMoment && <p className="form-error">Espera a la siguiente votación.</p>}
-          {mine.kind === 'order' ? (
+          <p className="muted">{power.help} Solo se puede usar una vez. 🤫 Es secreto.</p>
+          {tooLate && <p className="form-error">Los poderes se activan antes de votar: espera a la siguiente ronda.</p>}
+          {needsTarget ? (
             <div className="stack">
               {state.players.filter((p) => p.id !== state.meId).map((p) => (
-                <button key={p.id} className="btn ghost" onClick={() => use(p.id)}>Que beba {p.nickname}</button>
+                <button key={p.id} className="btn ghost" disabled={tooLate} onClick={() => use(p.id)}>
+                  {mine.kind === 'order' ? 'Que beba' : 'Robar a'} {p.nickname}
+                </button>
               ))}
             </div>
           ) : (
-            <button className="btn danger big" disabled={wrongMoment} onClick={() => use()}>¡Usar ahora!</button>
+            <button className="btn danger big" disabled={tooLate} onClick={() => use()}>¡Usar ahora!</button>
           )}
         </Modal>
       )}
@@ -102,17 +120,100 @@ export function PowerCard({ state, send }: { state: Snapshot; send: Send }) {
   );
 }
 
-/** Pantalla que salta a todos cuando alguien usa un poder. */
+const SPIN_MS = 3200;
+
+/** Ruleta que va frenando hasta pararse en la persona que ya ha elegido el servidor. */
+function Roulette({ names, winner, sips }: { names: string[]; winner: string; sips: number }) {
+  const [step, setStep] = useState(0);
+  const steps = names.length * 3 + Math.max(0, names.indexOf(winner));
+  const done = step >= steps;
+  useEffect(() => {
+    if (done) return;
+    const id = setTimeout(() => setStep((s) => s + 1), 40 + 260 * (step / steps) ** 3);
+    return () => clearTimeout(id);
+  }, [step, steps, done]);
+
+  return (
+    <>
+      <h2>🐶 Favorita de Rocío</h2>
+      <div className={`roulette ${done ? 'done' : ''}`} aria-live="polite">{names[step % names.length]}</div>
+      {done ? (
+        <>
+          <Rocio pose="brindis" />
+          <h2>{winner} bebe {sipsLabel(sips)}</h2>
+        </>
+      ) : (
+        <p className="muted">Rocío está eligiendo…</p>
+      )}
+    </>
+  );
+}
+
+/** La bomba: todo el mundo señala en secreto hasta que solo queda una persona. */
+export function BombOverlay({ state, send }: { state: Snapshot; send: Send }) {
+  const bomb = state.bomb;
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const running = bomb?.loserId === null;
+
+  useEffect(() => {
+    if (running) navigator.vibrate?.([300, 100, 300]);
+  }, [running, bomb?.stage]);
+  useEffect(() => {
+    if (!bomb || running) return;
+    const id = setTimeout(() => setDismissed(bomb.id), 8000);
+    return () => clearTimeout(id);
+  }, [bomb?.id, running]);
+
+  if (!bomb || dismissed === bomb.id || (!running && bomb.ageMs > 10_000)) return null;
+  const name = (id: string) => state.players.find((p) => p.id === id)?.nickname ?? 'alguien';
+
+  return (
+    <div className={`paused alarm ${running ? 'live' : ''}`} role="alertdialog" aria-label="Bomba sorpresa">
+      <div className="card">
+        {running ? (
+          <>
+            <h2>💣 {bomb.stage === 1 ? '¡Bomba sorpresa!' : '¡Empate! Desempate'}</h2>
+            <p className="muted">Señala en secreto. La persona más votada bebe.</p>
+            {bomb.canVote && !bomb.voted ? (
+              <div className="stack full">
+                {bomb.candidateIds.map((id) => (
+                  <button key={id} className="btn ghost" onClick={() => send('bomb:vote', { bombId: bomb.id, targetId: id })}>
+                    {name(id)}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="pulse">🤫 Esperando al resto…</p>
+            )}
+            <p><strong>{bomb.votedCount}</strong> de {bomb.voterCount} han votado</p>
+            <div className="fuse">
+              <div key={`${bomb.id}:${bomb.stage}`} style={{ animationDuration: `${BOMB_MS}ms`, animationDelay: `${bomb.remainingMs - BOMB_MS}ms` }} />
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="big-emoji">💥</span>
+            <h2>{bomb.loserId ? `${name(bomb.loserId)} bebe ${sipsLabel(bomb.sips)}` : 'La bomba no explota'}</h2>
+            <button className="btn primary" onClick={() => setDismissed(bomb.id)}>Vale</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Pantalla que salta a todos con un poder o un evento. */
 export function PowerOverlay({ state, send }: { state: Snapshot; send: Send }) {
   const event = state.event;
   const [dismissed, setDismissed] = useState<string | null>(null);
   const running = event?.kind === 'button' && event.loserIds === null;
   const key = event && `${event.id}:${running}`;
+  const spinning = event?.kind === 'favorite' && event.ageMs < SPIN_MS;
 
   // Los avisos se quitan solos; el botón se queda hasta que se resuelve.
   useEffect(() => {
     if (!key || running) return;
-    const id = setTimeout(() => setDismissed(key), 5000);
+    const id = setTimeout(() => setDismissed(key), 8000);
     return () => clearTimeout(id);
   }, [key, running]);
 
@@ -120,7 +221,8 @@ export function PowerOverlay({ state, send }: { state: Snapshot; send: Send }) {
     if (running) navigator.vibrate?.([200, 100, 200]);
   }, [running]);
 
-  if (!event || dismissed === key || (!running && event.ageMs > 10_000)) return null;
+  if (!event || dismissed === key || (!running && !spinning && event.ageMs > 10_000)) return null;
+  if (state.bomb && state.bomb.loserId === null) return null;
 
   const name = (id: string | null) => state.players.find((p) => p.id === id)?.nickname ?? 'alguien';
   const actor = event.actorId === state.meId ? 'Tú' : name(event.actorId);
@@ -129,7 +231,17 @@ export function PowerOverlay({ state, send }: { state: Snapshot; send: Send }) {
   return (
     <div className={`paused alarm ${running ? 'live' : ''}`} role="alertdialog" aria-label="Poder activado">
       <div className="card">
-        {running ? (
+        {event.kind === 'favorite' ? (
+          <>
+            <Roulette
+              key={event.id}
+              names={event.participantIds.map(name)}
+              winner={name(event.targetId)}
+              sips={event.sips}
+            />
+            <button className="btn primary" onClick={() => setDismissed(key)}>Vale</button>
+          </>
+        ) : running ? (
           <>
             <h2>🚨 ¡BOTÓN DE EMERGENCIA!</h2>
             <p className="muted">
@@ -146,6 +258,12 @@ export function PowerOverlay({ state, send }: { state: Snapshot; send: Send }) {
         ) : (
           <>
             <Rocio pose="brindis" />
+            {event.kind === 'chaos' && (
+              <>
+                <h2>🌪️ ¡Caos absoluto!</h2>
+                <p>Durante las próximas 3 preguntas se bebe el doble.</p>
+              </>
+            )}
             {event.kind === 'button' && (
               <h2>{event.loserIds!.length ? drinkOrder(event.loserIds!.map(name), event.sips) : 'Nadie bebe'}</h2>
             )}

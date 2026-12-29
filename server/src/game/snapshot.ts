@@ -50,6 +50,24 @@ export function buildStates(
     ? { ...event, remainingMs: Math.max(0, event.endsAt - now), ageMs: Math.max(0, now - event.createdAt) }
     : null;
 
+  const { bomb } = room.fx;
+  const bombFor = (meId: string) =>
+    playing && bomb
+      ? {
+          id: bomb.id,
+          stage: bomb.stage,
+          candidateIds: bomb.candidateIds.filter((id) => id !== meId && activeIds.has(id)),
+          canVote: bomb.voterIds.includes(meId),
+          voted: bomb.votes[meId] !== undefined,
+          votedCount: Object.keys(bomb.votes).length,
+          voterCount: bomb.voterIds.filter((id) => activeIds.has(id)).length,
+          remainingMs: Math.max(0, bomb.endsAt - now),
+          loserId: bomb.loserId,
+          sips: bomb.sips,
+          ageMs: bomb.resolvedAt ? now - bomb.resolvedAt : 0,
+        }
+      : null;
+
   for (const me of active) {
     states.set(me.id, {
       code: room.code,
@@ -66,6 +84,10 @@ export function buildStates(
           : [],
       myPower: powersOn && me.power ? { kind: me.power, used: me.powerUsed === true } : null,
       myShield: room.fx.shields.includes(me.id),
+      myTrap: room.fx.traps.some((t) => t.playerId === me.id),
+      myQuestion: room.fx.questions.includes(me.id),
+      chaosLeft: playing ? room.fx.chaos : 0,
+      bomb: bombFor(me.id),
       doubleRound: playing && room.fx.double,
       event: eventView,
       totalQuestions: questions.filter((q) => activeIds.has(q.authorId)).length,

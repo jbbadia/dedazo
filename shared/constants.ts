@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   drinkMode: true,
   sips: 1,
   powers: true,
+  events: true,
 };
 
 /** Tiempo para pulsar el botón de emergencia. */
@@ -36,8 +37,14 @@ export const BUTTON_MS = 8_000;
 export const POWERS = {
   button: { icon: '🚨', name: 'Botón de emergencia', help: 'Salta a todos en pantalla: el último en pulsar bebe.' },
   order: { icon: '👉', name: 'La orden', help: 'Eliges a alguien y bebe. Sin discusión.' },
-  shield: { icon: '🛡️', name: 'Escudo', help: 'Actívalo al votar: si sales elegido, no bebes.' },
-  double: { icon: '✖️2', name: 'Ronda doble', help: 'Actívalo al votar: quien salga bebe el doble.' },
+  shield: { icon: '🛡️', name: 'Escudo', help: 'Si sales elegido en esta ronda, no bebes.' },
+  double: { icon: '✖️2', name: 'Ronda doble', help: 'Quien salga en esta ronda bebe el doble.' },
+  trap: { icon: '🪤', name: 'La trampa', help: 'Colocas una trampa secreta: la siguiente persona que te vote bebe.' },
+  question: { icon: '🎤', name: 'Interrogatorio', help: 'Quien te vote en esta ronda tiene que responder a la pregunta que tú digas.' },
+  steal: { icon: '💰', name: 'Robo', help: 'Elige a alguien y quédate con su poder, si todavía lo guarda.' },
 } as const;
+
+export const BOMB_MS = 20_000;
+export const CHAOS_ROUNDS = 3;
 
 export const QUESTION_PREFIX = '¿Quién es más probable que';

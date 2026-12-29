@@ -2,7 +2,9 @@
 
 Juego multijugador en tiempo real para jugar con amigos desde el móvil: sala privada con código y contraseña, preguntas escritas por los propios jugadores, votación secreta, resumen final y modo bebida (bebe quien salga elegido; se puede desactivar). Con Rocío al mando: olfatea al culpable y cada 5 rondas hay brindis en su honor.
 
-**Poderes secretos** (un uso por partida): 🚨 botón de emergencia (el último en pulsar bebe), 👉 la orden (eliges quién bebe), 🛡️ escudo y ✖️2 ronda doble.
+**Poderes secretos** (uno por jugador, un solo uso, se activan antes de votar): 🚨 botón de emergencia, 👉 la orden, 🛡️ escudo, ✖️2 ronda doble, 🪤 trampa, 🎤 interrogatorio y 💰 robo.
+
+**Eventos sorpresa** (en cualquier momento de una ronda): 🐶 favorita de Rocío, 🌪️ caos absoluto y 💣 bomba.
 
 ## Jugar fuera de casa
 

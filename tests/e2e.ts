@@ -68,6 +68,8 @@ try {
   await shot(host, '03-lobby-jugadores');
   await host.getByRole('tab', { name: 'Ajustes' }).click();
   await shot(host, '04-lobby-ajustes');
+  // Sin sorpresas al azar, para que el recorrido sea siempre igual.
+  await host.getByRole('switch', { name: /Eventos sorpresa/ }).click();
   await host.setViewportSize({ width: 1280, height: 800 });
   await shot(host, '05-lobby-escritorio');
   await host.setViewportSize({ width: 390, height: 844 });

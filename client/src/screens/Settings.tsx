@@ -10,7 +10,7 @@ export function Settings({ state, send }: { state: Snapshot; send: Send }) {
   const amHost = state.meId === state.hostId;
   const update = (patch: Partial<RoomSettings>) => send('settings:update', patch);
 
-  const toggle = (key: 'allowSelfVote' | 'showWhoVoted' | 'allowRejoin' | 'drinkMode' | 'powers', title: string, help: string) => (
+  const toggle = (key: 'allowSelfVote' | 'showWhoVoted' | 'allowRejoin' | 'drinkMode' | 'powers' | 'events', title: string, help: string) => (
     <label className="setting">
       <span>
         <strong>{title}</strong>
@@ -41,6 +41,7 @@ export function Settings({ state, send }: { state: Snapshot; send: Send }) {
       {toggle('drinkMode', '🍻 Modo bebida', 'Bebe quien salga elegido.')}
       {s.drinkMode && select('sips', 'Tragos por ronda', 'Para cada persona elegida.', range(LIMITS.sipsRange))}
       {s.drinkMode && toggle('powers', '🚨 Poderes secretos', 'Cada jugador recibe uno, de un solo uso.')}
+      {s.drinkMode && toggle('events', '🎲 Eventos sorpresa', 'Ruleta, caos y bombas cuando menos lo esperas.')}
       {toggle('allowSelfVote', 'Voto a uno mismo', 'Permite señalarte a ti.')}
       {toggle('showWhoVoted', 'Mostrar quién ha votado', 'Nunca se revela a quién.')}
       {toggle('allowRejoin', 'Salir y volver a entrar', 'Un corte de conexión siempre se recupera.')}

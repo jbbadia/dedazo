@@ -157,6 +157,11 @@ main { width: 100%; max-width: 34rem; margin: 0 auto; padding: 0 1rem max(1rem, 
 .fuse div { height: 100%; background: var(--lime); animation: burn linear both; }
 @keyframes burn { from { width: 100%; } to { width: 0; } }
 
+.full { align-self: stretch; }
+.paused .card { max-height: 90dvh; overflow-y: auto; }
+.roulette { font-family: var(--display); font-size: 2rem; font-weight: 800; padding: 0.6rem 1.2rem; min-width: 100%; border-radius: 16px; border: 3px dashed var(--violet); }
+.roulette.done { border-style: solid; border-color: var(--lime); color: var(--lime); animation: pop 0.5s; }
+
 /* Final */
 .final-hero { text-align: center; }
 .final .action-bar { position: static; background: none; }

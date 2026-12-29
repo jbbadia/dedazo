@@ -3,7 +3,7 @@ import type { RoundView } from '../../../shared/types.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { Confetti } from '../components/Confetti.tsx';
 import { Rocio } from '../components/Rocio.tsx';
-import { drinkOrder } from '../lib/drinks.ts';
+import { drinkOrder, sipsLabel } from '../lib/drinks.ts';
 import type { Send, Snapshot } from '../net/useGame.ts';
 
 export const percent = (value: number) => `${value.toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`;
@@ -18,6 +18,7 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
   // Los valores por defecto cubren un servidor sin actualizar.
   const sips = result.sips ?? (state.settings.drinkMode ? state.settings.sips : 0);
   const shielded = result.shieldedIds ?? [];
+  const nameOf = (id: string) => result.ranking.find((r) => r.playerId === id)?.nickname ?? 'alguien';
   const drinkers = winners.filter((w) => !shielded.includes(w.playerId));
   const last = round.number === round.total;
 
@@ -83,6 +84,17 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
           <p><strong>Ronda de Rocío:</strong> ¡brindis por la jefa, bebe todo el mundo!</p>
         </div>
       )}
+
+      {result.trapped?.map((t) => (
+        <p className={`drink ${t.voterId === state.meId ? 'me' : ''}`} key={t.voterId + t.trapperId}>
+          🪤 {nameOf(t.voterId)} ha caído en la trampa de {nameOf(t.trapperId)} y bebe {sipsLabel(sips)}
+        </p>
+      ))}
+      {result.interrogations?.map((i) => (
+        <p className={`drink ${i.voterIds.includes(state.meId) ? 'me' : ''}`} key={i.holderId}>
+          🎤 {i.voterIds.map(nameOf).join(', ')}: {i.voterIds.length > 1 ? 'tenéis' : 'tienes'} que responder a la pregunta de {nameOf(i.holderId)}
+        </p>
+      ))}
 
       <ol className="ranking">
         {result.ranking.map((r, i) => (

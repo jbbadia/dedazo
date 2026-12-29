@@ -14,14 +14,19 @@ export interface RoomSettings {
   sips: number;
   /** Poder secreto de un uso para cada jugador (requiere modo bebida). */
   powers: boolean;
+  /** Eventos sorpresa al azar (requiere modo bebida). */
+  events: boolean;
 }
 
-export type PowerKind = 'button' | 'order' | 'shield' | 'double';
+export type PowerKind = 'button' | 'order' | 'shield' | 'double' | 'trap' | 'question' | 'steal';
+/** 'robbed': te lo han quitado; 'missed': intentaste robar a quien no tenía nada. */
+export type PowerSlot = PowerKind | 'robbed' | 'missed';
+export type RandomEventKind = 'favorite' | 'chaos' | 'bomb';
 
 /** Algo que acaba de pasar y ven todos: un poder activado. */
 export interface PowerEvent {
   id: string;
-  kind: 'button' | 'order' | 'double';
+  kind: 'button' | 'order' | 'double' | 'favorite' | 'chaos';
   actorId: string;
   targetId: string | null;
   /** La orden rebotó en un escudo. */
@@ -56,6 +61,21 @@ export interface OwnQuestion {
   text: string;
 }
 
+export interface BombView {
+  id: string;
+  /** 1 la primera votación; 2 o más son desempates. */
+  stage: number;
+  candidateIds: string[];
+  canVote: boolean;
+  voted: boolean;
+  votedCount: number;
+  voterCount: number;
+  remainingMs: number;
+  loserId: string | null;
+  sips: number;
+  ageMs: number;
+}
+
 export interface RankingEntry {
   playerId: string;
   nickname: string;
@@ -71,6 +91,10 @@ export interface RoundResult {
   /** Tragos para cada elegido (0 sin modo bebida). */
   sips?: number;
   shieldedIds?: string[];
+  /** Quien ha caído en una trampa. */
+  trapped?: { voterId: string; trapperId: string }[];
+  /** Quien debe responder a la pregunta de otra persona. */
+  interrogations?: { holderId: string; voterIds: string[] }[];
 }
 
 export interface RoundView {
@@ -133,9 +157,14 @@ export interface RoomState {
   hostId: string;
   players: PlayerView[];
   myQuestions: OwnQuestion[];
-  myPower: { kind: PowerKind; used: boolean } | null;
-  /** Escudo activo en esta ronda (solo lo sabe su dueño). */
+  myPower: { kind: PowerSlot; used: boolean } | null;
+  /** Efectos secretos tuyos que siguen activos. */
   myShield: boolean;
+  myTrap: boolean;
+  myQuestion: boolean;
+  /** Preguntas que quedan con el caos activo. */
+  chaosLeft: number;
+  bomb: BombView | null;
   doubleRound: boolean;
   event: PowerEventView | null;
   totalQuestions: number;
@@ -168,6 +197,7 @@ export interface ClientToServerEvents {
   'game:start': (p: {}, ack: (r: Ack) => void) => void;
   'power:use': (p: { targetId?: string }, ack: (r: Ack) => void) => void;
   'button:tap': (p: { eventId: string }, ack: (r: Ack) => void) => void;
+  'bomb:vote': (p: { bombId: string; targetId: string }, ack: (r: Ack) => void) => void;
   'vote:cast': (p: { roundId: string; targetId: string }, ack: (r: Ack) => void) => void;
   'round:close': (p: { roundId: string }, ack: (r: Ack) => void) => void;
   'round:next': (p: { roundId: string }, ack: (r: Ack) => void) => void;

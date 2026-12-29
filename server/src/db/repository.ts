@@ -1,18 +1,41 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { DEFAULT_SETTINGS } from '../../../shared/constants.ts';
-import type { Phase, PlayerStatus, PowerEvent, PowerKind, RoomSettings, RoundResult } from '../../../shared/types.ts';
+import type { Phase, PlayerStatus, PowerEvent, PowerSlot, RandomEventKind, RoomSettings, RoundResult } from '../../../shared/types.ts';
 
-/** Efectos de los poderes en la ronda actual. */
-export interface RoundEffects {
-  double: boolean;
-  shields: string[];
-  event: PowerEvent | null;
+export interface Bomb {
+  id: string;
+  stage: number;
+  candidateIds: string[];
+  voterIds: string[];
+  /** Votante → elegido. Nunca sale del servidor. */
+  votes: Record<string, string>;
+  endsAt: number;
+  loserId: string | null;
+  sips: number;
+  resolvedAt: number;
 }
 
-export const noEffects = (): RoundEffects => ({ double: false, shields: [], event: null });
+export interface Effects {
+  // Solo duran la ronda actual
+  double: boolean;
+  shields: string[];
+  questions: string[];
+  event: PowerEvent | null;
+  // Pasan de una ronda a otra
+  traps: { playerId: string; roundId: string; ignore: string[] }[];
+  chaos: number;
+  pending: { kind: RandomEventKind; at: number } | null;
+  lastEventRound: number;
+  bomb: Bomb | null;
+}
+
+export const noEffects = (): Effects => ({
+  double: false, shields: [], questions: [], event: null,
+  traps: [], chaos: 0, pending: null, lastEventRound: 0, bomb: null,
+});
 
 export interface Room {
-  fx: RoundEffects;
+  fx: Effects;
   id: string;
   code: string;
   password: string;
@@ -32,7 +55,7 @@ export interface Player {
   nicknameKey: string;
   avatar: number;
   status: PlayerStatus;
-  power?: PowerKind | null;
+  power?: PowerSlot | null;
   powerUsed?: boolean;
   drinks?: number;
 }
@@ -68,7 +91,7 @@ const toRoom = (r: Row): Room => ({
   currentRound: r.current_round,
   deadline: r.deadline,
   remainingMs: r.remaining_ms,
-  fx: r.fx ? JSON.parse(r.fx) : noEffects(),
+  fx: { ...noEffects(), ...(r.fx ? JSON.parse(r.fx) : {}) },
 });
 
 const toPlayer = (r: Row): Player => ({
@@ -182,8 +205,11 @@ export class Repository {
   }
 
   // Poderes y tragos
-  dealPower(id: string, power: PowerKind | null): void {
+  dealPower(id: string, power: PowerSlot | null): void {
     this.run('UPDATE players SET power=?, power_used=0, drinks=0 WHERE id=?', power, id);
+  }
+  setPower(id: string, power: PowerSlot, used: boolean): void {
+    this.run('UPDATE players SET power=?, power_used=? WHERE id=?', power, used ? 1 : 0, id);
   }
   spendPower(id: string): void {
     this.run('UPDATE players SET power_used=1 WHERE id=?', id);
@@ -249,7 +275,7 @@ export class Repository {
     this.run('INSERT INTO votes (round_id, voter_id, target_id, created_at) VALUES (?,?,?,?)', roundId, voterId, targetId, Date.now());
   }
   votes(roundId: string): Vote[] {
-    return this.all('SELECT voter_id, target_id FROM votes WHERE round_id=?', roundId)
+    return this.all('SELECT voter_id, target_id FROM votes WHERE round_id=? ORDER BY rowid', roundId)
       .map((r) => ({ voterId: r.voter_id, targetId: r.target_id }));
   }
   deleteVotesInvolving(roundId: string, playerId: string): void {
