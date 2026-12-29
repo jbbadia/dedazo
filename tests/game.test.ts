@@ -90,13 +90,26 @@ async function writeQuestions(players: Client[], each = 4) {
 }
 
 /** Reparte poderes concretos para probarlos sin depender del azar. */
+const given = new Map<Client, string>();
 function give(powers: [Client, string][]) {
   const db = new DatabaseSync(config.databaseFile);
-  for (const [client, power] of powers) {
-    db.prepare('UPDATE players SET power=?, power_used=0 WHERE id=?').run(power, client.id());
+  for (const [client, kind] of powers) {
+    db.prepare('DELETE FROM powers WHERE player_id=?').run(client.id());
+    db.prepare("INSERT INTO powers (id, player_id, kind, state) VALUES (?,?,?,'ready')").run(`${client.id()}-${kind}`, client.id(), kind);
+    given.set(client, `${client.id()}-${kind}`);
   }
   db.close();
 }
+
+/** Gasta el primer poder que se le repartió con give(). */
+const use = (client: Client, payload: object = {}) => client.send('power:use', { powerId: given.get(client), ...payload });
+const useOk = async (client: Client, payload: object = {}) => {
+  const reply = await use(client, payload);
+  assert.ok(reply.ok, reply.error);
+};
+const useRefused = async (client: Client, payload: object, code: string) => {
+  assert.equal((await use(client, payload)).code, code);
+};
 
 async function startGame(players: Client[]) {
   await players[0]!.ok('game:start');
@@ -315,17 +328,17 @@ describe('partida en tiempo real', () => {
     give([[shield, 'shield'], [double, 'double'], [order, 'order'], [button, 'button']]);
     const others = (me: Client) => players.filter((p) => p !== me);
 
-    await shield.ok('power:use');
-    await shield.refused('power:use', {}, 'POWER_USED');
-    await double.ok('power:use');
+    await useOk(shield);
+    await useRefused(shield, {}, 'POWER_USED');
+    await useOk(double);
     await order.until((s) => s.doubleRound && s.event?.kind === 'double');
     assert.equal(order.state.myShield, false, 'el escudo es secreto');
 
-    await order.refused('power:use', { targetId: order.id() }, 'INVALID_TARGET');
-    await order.ok('power:use', { targetId: shield.id() });
+    await useRefused(order, { targetId: order.id() }, 'INVALID_TARGET');
+    await useOk(order, { targetId: shield.id() });
     await button.until((s) => s.event?.kind === 'order' && s.event.blocked);
 
-    await button.ok('power:use');
+    await useOk(button);
     const clickers = others(button);
     const eventId = (await clickers[0]!.until((s) => s.event?.kind === 'button')).event!.id;
     await button.refused('vote:cast', { roundId: 'x', targetId: 'y' }, 'STALE_ROUND');
@@ -355,7 +368,7 @@ describe('partida en tiempo real', () => {
     await startGame(players);
     const button = players[1]!;
     give([[button, 'button']]);
-    await button.ok('power:use');
+    await useOk(button);
     const state = await button.until((s) => s.event?.loserIds, 11_000);
     assert.equal(state.event!.loserIds!.length, 3);
   });
@@ -368,13 +381,13 @@ describe('partida en tiempo real', () => {
     give([[trap, 'trap'], [ask, 'question'], [thief, 'steal'], [late, 'order']]);
     const round = trap.state.round!;
 
-    await trap.ok('power:use');
-    await ask.ok('power:use');
+    await useOk(trap);
+    await useOk(ask);
     await late.ok('vote:cast', { roundId: round.id, targetId: ask.id() });
-    await late.refused('power:use', { targetId: trap.id() }, 'WRONG_MOMENT');
-    await thief.ok('power:use', { targetId: late.id() });
-    await thief.until((s) => s.myPower?.kind === 'order' && !s.myPower.used);
-    await late.until((s) => s.myPower?.kind === 'robbed');
+    await useRefused(late, { targetId: trap.id() }, 'WRONG_MOMENT');
+    await useOk(thief, { targetId: late.id() });
+    await thief.until((s) => s.myPowers.some((p) => p.kind === 'order' && p.state === 'ready'));
+    await late.until((s) => s.myPowers.length === 1 && s.myPowers[0]!.state === 'robbed');
 
     await thief.ok('vote:cast', { roundId: round.id, targetId: trap.id() });
     await ask.ok('vote:cast', { roundId: round.id, targetId: trap.id() });
@@ -382,8 +395,27 @@ describe('partida en tiempo real', () => {
     const result = (await trap.until((s) => s.phase === 'results')).round!.result!;
     assert.deepEqual(result.trapped, [{ voterId: thief.id(), trapperId: trap.id() }]);
     assert.deepEqual(result.interrogations, [{ holderId: ask.id(), voterIds: [late.id(), trap.id()] }]);
-    await ask.refused('power:use', {}, 'POWER_USED');
-    await thief.refused('power:use', { targetId: ask.id() }, 'WRONG_MOMENT');
+    await useRefused(ask, {}, 'POWER_USED');
+    await useRefused(thief, { targetId: ask.id() }, 'POWER_USED');
+  });
+
+  test('reparto: según las preguntas, sin repetir en la misma mano, o fijado a mano', async () => {
+    const players = await room();
+    const [host] = players as [Client];
+    await writeQuestions(players, 4);
+    await startGame(players);
+    for (const p of players) {
+      const { myPowers } = await p.until((s) => s.myPowers.length);
+      assert.equal(myPowers.length, 2);
+      assert.equal(new Set(myPowers.map((x) => x.kind)).size, 2);
+    }
+    await host.ok('game:end');
+    await host.ok('game:lobby');
+    await host.ok('settings:update', { powersPerPlayer: 4 });
+    await host.refused('settings:update', { powersPerPlayer: 9 }, 'INVALID');
+    await writeQuestions(players, 4);
+    await startGame(players);
+    await host.until((s) => s.myPowers.length === 4);
   });
 
   test('la partida sobrevive a un reinicio del servidor', async () => {

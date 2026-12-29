@@ -113,7 +113,7 @@ export function attachGateway({ io, repo, service, presence, config }: Deps): ()
     action('settings:update', (id, p) => service.updateSettings(id, p));
     action('password:regenerate', (id) => service.regeneratePassword(id));
     action('game:start', (id) => service.start(id));
-    action('power:use', (id, p) => service.usePower(id, p.targetId));
+    action('power:use', (id, p) => service.usePower(id, p.powerId, p.targetId));
     action('button:tap', (id, p) => service.tapButton(id, p.eventId));
     action('bomb:vote', (id, p) => service.voteBomb(id, p.bombId, p.targetId));
     action('vote:cast', (id, p) => service.vote(id, p.roundId, p.targetId));

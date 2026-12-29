@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { powersFor } from '../shared/constants.ts';
 import { finalStats, shuffle, tally } from '../server/src/game/rules.ts';
 import { comparisonKey, validateNickname, validateQuestion } from '../shared/validation.ts';
 
@@ -37,6 +38,11 @@ test('estadísticas finales', () => {
   assert.deepEqual(stats.standings.map((s) => [s.nickname, s.votes, s.roundsWon]), [
     ['Carlos', 5, 2], ['Pablo', 2, 1], ['Marcos', 1, 1],
   ]);
+});
+
+test('poderes por jugador según las preguntas', () => {
+  assert.deepEqual([12, 20, 32, 40, 80].map((rounds) => powersFor(0, rounds)), [2, 3, 4, 5, 5]);
+  assert.equal(powersFor(1, 80), 1);
 });
 
 test('barajar conserva cada elemento una sola vez', () => {

@@ -85,7 +85,7 @@ try {
   for (const page of all) await page.locator('.reveal').waitFor();
   await shot(host, '15-te-ha-tocado');
   for (const page of all) await page.getByRole('button', { name: 'Entendido' }).click();
-  for (const page of all) await page.locator('.power').waitFor();
+  for (const page of all) await page.locator('.power').first().waitFor();
   await shot(host, '13-poder');
 
   await vote(host, 'Pablo');
@@ -103,11 +103,12 @@ try {
   await pablo.locator('.winner').waitFor();
 
   await host.getByRole('button', { name: 'Siguiente pregunta' }).click();
-  const names = await Promise.all(all.map((p) => p.locator('.power strong').innerText()));
-  const user = all.find((_, i) => names[i] === 'Botón de emergencia') ?? all.find((_, i) => names[i] === 'La orden');
-  if (user) {
-    await user.locator('.power').click();
-    const isButton = names[all.indexOf(user)] === 'Botón de emergencia';
+  const hands = await Promise.all(all.map((p) => p.locator('.power strong').allInnerTexts()));
+  const wanted = ['Botón de emergencia', 'La orden'].find((name) => hands.some((h) => h.includes(name)));
+  if (wanted) {
+    const user = all[hands.findIndex((h) => h.includes(wanted))]!;
+    const isButton = wanted === 'Botón de emergencia';
+    await user.locator('.power', { hasText: wanted }).click();
     await user.getByRole('button', { name: isButton ? '¡Usar ahora!' : /Que beba/ }).first().click();
     const others = all.filter((p) => p !== user);
     if (isButton) {

@@ -14,13 +14,21 @@ export interface RoomSettings {
   sips: number;
   /** Poder secreto de un uso para cada jugador (requiere modo bebida). */
   powers: boolean;
+  /** Poderes por jugador; 0 = según cuántas preguntas haya. */
+  powersPerPlayer: number;
   /** Eventos sorpresa al azar (requiere modo bebida). */
   events: boolean;
 }
 
 export type PowerKind = 'button' | 'order' | 'shield' | 'double' | 'trap' | 'question' | 'steal';
-/** 'robbed': te lo han quitado; 'missed': intentaste robar a quien no tenía nada. */
-export type PowerSlot = PowerKind | 'robbed' | 'missed';
+/** 'robbed': te lo han quitado; 'missed': robaste a quien no guardaba ninguno. */
+export type PowerState = 'ready' | 'used' | 'robbed' | 'missed';
+
+export interface PowerView {
+  id: string;
+  kind: PowerKind;
+  state: PowerState;
+}
 export type RandomEventKind = 'favorite' | 'chaos' | 'bomb';
 
 /** Algo que acaba de pasar y ven todos: un poder activado. */
@@ -157,7 +165,7 @@ export interface RoomState {
   hostId: string;
   players: PlayerView[];
   myQuestions: OwnQuestion[];
-  myPower: { kind: PowerSlot; used: boolean } | null;
+  myPowers: PowerView[];
   /** Efectos secretos tuyos que siguen activos. */
   myShield: boolean;
   myTrap: boolean;
@@ -195,7 +203,7 @@ export interface ClientToServerEvents {
   'password:regenerate': (p: {}, ack: (r: Ack) => void) => void;
   'player:kick': (p: { playerId: string }, ack: (r: Ack) => void) => void;
   'game:start': (p: {}, ack: (r: Ack) => void) => void;
-  'power:use': (p: { targetId?: string }, ack: (r: Ack) => void) => void;
+  'power:use': (p: { powerId: string; targetId?: string }, ack: (r: Ack) => void) => void;
   'button:tap': (p: { eventId: string }, ack: (r: Ack) => void) => void;
   'bomb:vote': (p: { bombId: string; targetId: string }, ack: (r: Ack) => void) => void;
   'vote:cast': (p: { roundId: string; targetId: string }, ack: (r: Ack) => void) => void;

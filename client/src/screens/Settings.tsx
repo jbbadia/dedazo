@@ -20,7 +20,7 @@ export function Settings({ state, send }: { state: Snapshot; send: Send }) {
     </label>
   );
 
-  const select = (key: 'minQuestions' | 'maxPlayers' | 'voteTimeLimit' | 'sips', title: string, help: string, values: number[], format: (v: number) => string = String) => (
+  const select = (key: 'minQuestions' | 'maxPlayers' | 'voteTimeLimit' | 'sips' | 'powersPerPlayer', title: string, help: string, values: number[], format: (v: number) => string = String) => (
     <label className="setting">
       <span>
         <strong>{title}</strong>
@@ -40,7 +40,8 @@ export function Settings({ state, send }: { state: Snapshot; send: Send }) {
       {!amHost && <p className="muted small">Solo el administrador puede cambiarlos.</p>}
       {toggle('drinkMode', '🍻 Modo bebida', 'Bebe quien salga elegido.')}
       {s.drinkMode && select('sips', 'Tragos por ronda', 'Para cada persona elegida.', range(LIMITS.sipsRange))}
-      {s.drinkMode && toggle('powers', '🚨 Poderes secretos', 'Cada jugador recibe uno, de un solo uso.')}
+      {s.drinkMode && toggle('powers', '🚨 Poderes secretos', 'Cada jugador recibe varios, de un solo uso.')}
+      {s.drinkMode && s.powers && select('powersPerPlayer', 'Poderes por jugador', 'Automático: más preguntas, más poderes (2 a 5).', [0, ...range([1, LIMITS.maxPowers])], (v) => (v ? String(v) : 'Auto'))}
       {s.drinkMode && toggle('events', '🎲 Eventos sorpresa', 'Ruleta, caos y bombas cuando menos lo esperas.')}
       {toggle('allowSelfVote', 'Voto a uno mismo', 'Permite señalarte a ti.')}
       {toggle('showWhoVoted', 'Mostrar quién ha votado', 'Nunca se revela a quién.')}

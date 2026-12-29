@@ -60,6 +60,15 @@ const MIGRATIONS = [
   ALTER TABLE players ADD COLUMN drinks INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE rooms ADD COLUMN fx TEXT;
   `,
+  `
+  CREATE TABLE powers (
+    id TEXT PRIMARY KEY,
+    player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('ready','used','robbed','missed'))
+  );
+  CREATE INDEX powers_by_player ON powers(player_id);
+  `,
 ];
 
 export function openDatabase(file: string): DatabaseSync {

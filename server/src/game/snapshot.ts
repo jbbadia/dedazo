@@ -82,7 +82,7 @@ export function buildStates(
         room.phase === 'lobby'
           ? questions.filter((q) => q.authorId === me.id).map(({ id, text }) => ({ id, text }))
           : [],
-      myPower: powersOn && me.power ? { kind: me.power, used: me.powerUsed === true } : null,
+      myPowers: powersOn ? repo.powers(me.id) : [],
       myShield: room.fx.shields.includes(me.id),
       myTrap: room.fx.traps.some((t) => t.playerId === me.id),
       myQuestion: room.fx.questions.includes(me.id),

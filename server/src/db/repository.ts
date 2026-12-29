@@ -1,6 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { DEFAULT_SETTINGS } from '../../../shared/constants.ts';
-import type { Phase, PlayerStatus, PowerEvent, PowerSlot, RandomEventKind, RoomSettings, RoundResult } from '../../../shared/types.ts';
+import type { Phase, PlayerStatus, PowerEvent, PowerKind, PowerState, PowerView, RandomEventKind, RoomSettings, RoundResult } from '../../../shared/types.ts';
 
 export interface Bomb {
   id: string;
@@ -55,8 +55,6 @@ export interface Player {
   nicknameKey: string;
   avatar: number;
   status: PlayerStatus;
-  power?: PowerSlot | null;
-  powerUsed?: boolean;
   drinks?: number;
 }
 
@@ -101,8 +99,6 @@ const toPlayer = (r: Row): Player => ({
   nicknameKey: r.nickname_key,
   avatar: r.avatar,
   status: r.status,
-  power: r.power,
-  powerUsed: r.power_used === 1,
   drinks: r.drinks,
 });
 
@@ -205,14 +201,23 @@ export class Repository {
   }
 
   // Poderes y tragos
-  dealPower(id: string, power: PowerSlot | null): void {
-    this.run('UPDATE players SET power=?, power_used=0, drinks=0 WHERE id=?', power, id);
+  /** Borra los poderes y los tragos de la partida anterior. */
+  resetPlayer(id: string): void {
+    this.run('UPDATE players SET drinks=0 WHERE id=?', id);
+    this.run('DELETE FROM powers WHERE player_id=?', id);
   }
-  setPower(id: string, power: PowerSlot, used: boolean): void {
-    this.run('UPDATE players SET power=?, power_used=? WHERE id=?', power, used ? 1 : 0, id);
+  insertPower(id: string, playerId: string, kind: PowerKind, state: PowerState = 'ready'): void {
+    this.run('INSERT INTO powers (id, player_id, kind, state) VALUES (?,?,?,?)', id, playerId, kind, state);
   }
-  spendPower(id: string): void {
-    this.run('UPDATE players SET power_used=1 WHERE id=?', id);
+  powers(playerId: string): PowerView[] {
+    return this.all('SELECT id, kind, state FROM powers WHERE player_id=? ORDER BY rowid', playerId)
+      .map((r) => ({ id: r.id, kind: r.kind, state: r.state }));
+  }
+  setPowerState(id: string, state: PowerState): void {
+    this.run('UPDATE powers SET state=? WHERE id=?', state, id);
+  }
+  movePower(id: string, playerId: string): void {
+    this.run('UPDATE powers SET player_id=? WHERE id=?', playerId, id);
   }
   addDrinks(id: string, sips: number): void {
     this.run('UPDATE players SET drinks=drinks+? WHERE id=?', sips, id);

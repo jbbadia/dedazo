@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BOMB_MS, BUTTON_MS, POWERS } from '../../../shared/constants.ts';
+import type { PowerView } from '../../../shared/types.ts';
 import { Modal } from '../components/Modal.tsx';
 import { Rocio } from '../components/Rocio.tsx';
 import { drinkOrder, sipsLabel } from '../lib/drinks.ts';
@@ -7,12 +8,13 @@ import type { Send, Snapshot } from '../net/useGame.ts';
 
 const seenKey = (code: string) => `rociobable.poder:${code}`;
 
-/** Guarda qué poder se ha avisado: si robas otro, se vuelve a avisar. */
-const seenPower = (code: string) => {
+/** Poderes de los que ya se ha avisado: uno robado es nuevo y se vuelve a avisar. */
+const seenPowers = (code: string): string[] => {
   try {
-    return sessionStorage.getItem(seenKey(code));
+    const value = JSON.parse(sessionStorage.getItem(seenKey(code)) ?? '[]');
+    return Array.isArray(value) ? value : [];
   } catch {
-    return null;
+    return [];
   }
 };
 
@@ -25,89 +27,99 @@ export function forgetPowerReveal(code: string) {
   }
 }
 
-/** Aviso a pantalla completa del poder que te ha tocado, una vez por partida. */
+/** Aviso a pantalla completa de los poderes que te han tocado. */
 export function PowerReveal({ state }: { state: Snapshot }) {
-  const [seen, setSeen] = useState(() => seenPower(state.code));
-  const mine = state.myPower;
+  const [seen, setSeen] = useState(() => seenPowers(state.code));
+  const fresh = (state.myPowers ?? []).filter((p) => p.state === 'ready' && !seen.includes(p.id));
   // El botón y la bomba tienen prioridad sobre este aviso.
   const alarm = (state.event?.kind === 'button' && state.event.loserIds === null) || (state.bomb && state.bomb.loserId === null);
-  if (!mine || mine.used || mine.kind === 'robbed' || mine.kind === 'missed' || seen === mine.kind || alarm) return null;
-  const power = POWERS[mine.kind];
+  if (!fresh.length || alarm) return null;
 
   const close = () => {
-    setSeen(mine.kind);
+    const next = [...seen, ...fresh.map((p) => p.id)];
+    setSeen(next);
     try {
-      sessionStorage.setItem(seenKey(state.code), mine.kind);
+      sessionStorage.setItem(seenKey(state.code), JSON.stringify(next));
     } catch {
       // Si no se puede guardar, se volverá a mostrar al recargar.
     }
   };
 
   return (
-    <div className="paused reveal" role="alertdialog" aria-label="Te ha tocado un poder">
+    <div className="paused reveal" role="alertdialog" aria-label="Te han tocado poderes">
       <div className="card">
-        <p className="muted">{seen ? 'Tu botín' : 'Te ha tocado un poder'}</p>
-        <span className="big-emoji" aria-hidden>{power.icon}</span>
-        <h2>{power.name}</h2>
-        <p>{power.help}</p>
-        <p className="muted small">Actívalo antes de votar; después no vale. Solo una vez.</p>
-        <p className="secret">🤫 Es secreto: no se lo enseñes a nadie.</p>
+        <p className="muted">
+          {seen.length ? 'Tu botín' : fresh.length > 1 ? `Te han tocado ${fresh.length} poderes` : 'Te ha tocado un poder'}
+        </p>
+        <ul className="hand">
+          {fresh.map((p) => (
+            <li key={p.id}>
+              <span aria-hidden>{POWERS[p.kind].icon}</span>
+              <div>
+                <strong>{POWERS[p.kind].name}</strong>
+                <p className="small">{POWERS[p.kind].help}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <p className="muted small">Actívalos antes de votar; después no vale. Cada uno, una sola vez.</p>
+        <p className="secret">🤫 Son secretos: no se los enseñes a nadie.</p>
         <button className="btn primary big" onClick={close}>Entendido</button>
       </div>
     </div>
   );
 }
 
-/** Tu poder secreto y el botón para gastarlo. */
+/** Tus poderes secretos y los botones para gastarlos. */
 export function PowerCard({ state, send }: { state: Snapshot; send: Send }) {
-  const [open, setOpen] = useState(false);
-  const mine = state.myPower;
-  if (!mine) return null;
-  const active = [
+  const [openId, setOpenId] = useState<string | null>(null);
+  const mine = state.myPowers ?? [];
+  if (!mine.length) return null;
+
+  const ready = mine.filter((p) => p.state === 'ready');
+  const open: PowerView | undefined = ready.find((p) => p.id === openId);
+  const tooLate = state.phase !== 'voting' || state.round?.myVote != null;
+  const needsTarget = open?.kind === 'order' || open?.kind === 'steal';
+  const notes = [
     state.myShield && '🛡️ Escudo activado para esta ronda.',
     state.myTrap && '🪤 Tu trampa está puesta.',
     state.myQuestion && '🎤 Ve pensando la pregunta para quien te vote.',
-  ].filter(Boolean);
-  const notes = active.map((text) => <p key={text as string} className="muted small center">{text}</p>);
+    ...mine.filter((p) => p.state === 'robbed').map((p) => `💸 Te han robado: ${POWERS[p.kind].name}.`),
+    mine.some((p) => p.state === 'missed') && '💨 Tu robo ha fallado: no le quedaba nada.',
+  ].filter((note): note is string => Boolean(note));
 
-  if (mine.kind === 'robbed' || mine.kind === 'missed') {
-    return (
-      <>
-        <p className="muted small center">
-          {mine.kind === 'robbed' ? '💸 Te han robado el poder.' : '💨 Tu robo ha fallado: no tenía nada que quitar.'}
-        </p>
-        {notes}
-      </>
-    );
-  }
-
-  const power = POWERS[mine.kind];
-  const tooLate = state.phase !== 'voting' || state.round?.myVote != null;
-  const needsTarget = mine.kind === 'order' || mine.kind === 'steal';
   const use = (targetId?: string) => {
-    setOpen(false);
-    send('power:use', { targetId });
+    setOpenId(null);
+    send('power:use', { powerId: open!.id, targetId });
   };
 
   return (
-    <>
-      <button className="power" disabled={mine.used || state.paused} onClick={() => setOpen(true)}>
-        <span aria-hidden>{power.icon}</span>
-        <span>
-          <small>{mine.used ? 'Poder gastado' : tooLate ? 'Actívalo antes de votar' : 'Tu poder secreto'}</small>
-          <strong>{power.name}</strong>
-        </span>
-      </button>
-      {notes}
-      {open && !mine.used && (
-        <Modal title={`${power.icon} ${power.name}`} onClose={() => setOpen(false)}>
-          <p className="muted">{power.help} Solo se puede usar una vez. 🤫 Es secreto.</p>
+    <section className="powers">
+      <p className="muted small center">
+        {!ready.length ? 'Has gastado todos tus poderes' : tooLate ? '🤫 Actívalos antes de votar' : '🤫 Tus poderes secretos'}
+      </p>
+      {ready.length > 0 && (
+        <div className="power-row">
+          {ready.map((p) => (
+            <button key={p.id} className="power" disabled={state.paused} onClick={() => setOpenId(p.id)}>
+              <span aria-hidden>{POWERS[p.kind].icon}</span>
+              <strong>{POWERS[p.kind].name}</strong>
+            </button>
+          ))}
+        </div>
+      )}
+      {notes.map((text, i) => (
+        <p key={i} className="muted small center">{text}</p>
+      ))}
+      {open && (
+        <Modal title={`${POWERS[open.kind].icon} ${POWERS[open.kind].name}`} onClose={() => setOpenId(null)}>
+          <p className="muted">{POWERS[open.kind].help} Solo se puede usar una vez. 🤫 Es secreto.</p>
           {tooLate && <p className="form-error">Los poderes se activan antes de votar: espera a la siguiente ronda.</p>}
           {needsTarget ? (
             <div className="stack">
               {state.players.filter((p) => p.id !== state.meId).map((p) => (
                 <button key={p.id} className="btn ghost" disabled={tooLate} onClick={() => use(p.id)}>
-                  {mine.kind === 'order' ? 'Que beba' : 'Robar a'} {p.nickname}
+                  {open.kind === 'order' ? 'Que beba' : 'Robar a'} {p.nickname}
                 </button>
               ))}
             </div>
@@ -116,7 +128,7 @@ export function PowerCard({ state, send }: { state: Snapshot; send: Send }) {
           )}
         </Modal>
       )}
-    </>
+    </section>
   );
 }
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BUTTON_MS, DEFAULT_SETTINGS, LIMITS } from '../../../shared/constants.ts';
+import { BUTTON_MS, DEFAULT_SETTINGS, LIMITS, powersFor } from '../../../shared/constants.ts';
 import type { PowerEvent, PowerKind, RoomSettings, Session } from '../../../shared/types.ts';
 import { comparisonKey, normalizeAccess, validateNickname, validateQuestion } from '../../../shared/validation.ts';
 import type { Config } from '../config.ts';
@@ -173,6 +173,9 @@ export class GameService {
       if (input.voteTimeLimit !== undefined) {
         next.voteTimeLimit = input.voteTimeLimit === 0 ? 0 : integer(input.voteTimeLimit, LIMITS.voteTimeRange, 'Segundos para votar');
       }
+      if (input.powersPerPlayer !== undefined) {
+        next.powersPerPlayer = integer(input.powersPerPlayer, [0, LIMITS.maxPowers], 'Poderes por jugador');
+      }
       if (input.sips !== undefined) next.sips = integer(input.sips, LIMITS.sipsRange, 'Tragos');
       room.settings = next;
       this.repo.saveRoom(room);
@@ -238,7 +241,7 @@ export class GameService {
       const active = new Set(players.filter((p) => p.status === 'active').map((p) => p.id));
       const pool = this.repo.questions(room.id).filter((q) => active.has(q.authorId));
       this.repo.deleteRounds(room.id);
-      this.dealPowers(room, players.filter((p) => active.has(p.id)));
+      this.dealPowers(room, players.filter((p) => active.has(p.id)), pool.length);
       shuffle(pool).forEach((q, i) => this.repo.insertRound(randomUUID(), room.id, i + 1, q.id));
       this.openRound(room, 1);
     });
@@ -335,15 +338,15 @@ export class GameService {
 
   // ───────────── Poderes y sorpresas ─────────────
 
-  usePower(playerId: string, targetId: unknown): string {
+  usePower(playerId: string, powerId: unknown, targetId: unknown): string {
     return this.command(playerId, ({ room, player }) => {
       this.requirePlaying(room);
       if (room.paused) fail('PAUSED', 'La partida está en pausa.');
-      const kind = player.power;
-      if (!kind || kind === 'robbed' || kind === 'missed' || !room.settings.drinkMode || !room.settings.powers) {
-        return fail('NO_POWER', 'No tienes ningún poder.');
-      }
-      if (player.powerUsed) fail('POWER_USED', 'Ya has gastado tu poder.');
+      if (!room.settings.drinkMode || !room.settings.powers) fail('NO_POWER', 'No hay poderes en esta sala.');
+      const power = this.repo.powers(player.id).find((p) => p.id === powerId);
+      if (!power) return fail('NO_POWER', 'No tienes ese poder.');
+      if (power.state !== 'ready') fail('POWER_USED', 'Ya has gastado ese poder.');
+      const { kind } = power;
       this.requireIdle(room);
       const round = this.repo.roundAt(room.id, room.currentRound)!;
       const votes = this.repo.votes(round.id);
@@ -366,7 +369,7 @@ export class GameService {
         return chosen;
       };
 
-      this.repo.spendPower(player.id);
+      this.repo.setPowerState(power.id, 'used');
       // Escudo, trampa e interrogatorio son secretos hasta que hacen efecto.
       if (kind === 'shield') {
         room.fx.shields.push(player.id);
@@ -379,12 +382,12 @@ export class GameService {
         room.fx.event = event({ kind });
       } else if (kind === 'steal') {
         const victim = target();
-        const loot = victim.power;
-        if (loot && loot !== 'robbed' && loot !== 'missed' && !victim.powerUsed) {
-          this.repo.setPower(player.id, loot, false);
-          this.repo.setPower(victim.id, 'robbed', true);
+        const loot = shuffle(this.repo.powers(victim.id).filter((p) => p.state === 'ready'))[0];
+        if (loot) {
+          this.repo.movePower(loot.id, player.id);
+          this.repo.insertPower(randomUUID(), victim.id, loot.kind, 'robbed');
         } else {
-          this.repo.setPower(player.id, 'missed', true);
+          this.repo.setPowerState(power.id, 'missed');
         }
       } else if (kind === 'order') {
         const chosen = target();
@@ -472,10 +475,21 @@ export class GameService {
     return fired;
   }
 
-  private dealPowers(room: Room, players: Player[]): void {
+  private dealPowers(room: Room, players: Player[], rounds: number): void {
     const enabled = room.settings.drinkMode && room.settings.powers;
-    const kinds = shuffle<PowerKind>(['button', 'order', 'shield', 'double', 'trap', 'question', 'steal']);
-    shuffle(players).forEach((p, i) => this.repo.dealPower(p.id, enabled ? kinds[i % kinds.length]! : null));
+    const each = powersFor(room.settings.powersPerPlayer, rounds);
+    const kinds: PowerKind[] = ['button', 'order', 'shield', 'double', 'trap', 'question', 'steal'];
+    const dealt = new Map<PowerKind, number>(kinds.map((k) => [k, 0]));
+    for (const player of shuffle(players)) {
+      this.repo.resetPlayer(player.id);
+      if (!enabled) continue;
+      // Distintos para cada persona y empezando por los menos repartidos.
+      const hand = shuffle(kinds).sort((a, b) => dealt.get(a)! - dealt.get(b)!).slice(0, each);
+      for (const kind of hand) {
+        this.repo.insertPower(randomUUID(), player.id, kind);
+        dealt.set(kind, dealt.get(kind)! + 1);
+      }
+    }
   }
 
   // ───────────── Mantenimiento ─────────────
