@@ -1,30 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { LIMITS, QUESTION_PREFIX } from '../../../shared/constants.ts';
 import { validateQuestion } from '../../../shared/validation.ts';
+import { type Category, QUESTION_BANK, randomQuestion } from '../lib/questionBank.ts';
 import type { Send, Snapshot } from '../net/useGame.ts';
-
-const IDEAS = [
-  'se case primero',
-  'acabe detenido',
-  'se haga millonario',
-  'desaparezca en plena fiesta',
-  'tenga una doble vida',
-  'llore con un anuncio',
-  'sobreviva a un apocalipsis zombi',
-  'conteste un mensaje tres días tarde',
-  'se haga famoso por accidente',
-  'adopte siete gatos',
-  'se pierda usando el GPS',
-  'gaste el sueldo en una tontería',
-  'se quede dormido en el cine',
-  'monte una empresa rarísima',
-];
 
 export function Questions({ state, send }: { state: Snapshot; send: Send }) {
   const [text, setText] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [category, setCategory] = useState<Category>('todas');
   const { minQuestions } = state.settings;
   const mine = state.myQuestions;
   const missing = Math.max(0, minQuestions - mine.length);
@@ -50,8 +35,8 @@ export function Questions({ state, send }: { state: Snapshot; send: Send }) {
   };
 
   const inspire = () => {
-    const pool = IDEAS.filter((idea) => idea !== text && !mine.some((q) => q.text.toLowerCase() === idea));
-    setText(pool[Math.floor(Math.random() * pool.length)] ?? '');
+    setError('');
+    setText(randomQuestion(category, [text, ...mine.map((q) => q.text)]));
   };
 
   return (
@@ -86,11 +71,19 @@ export function Questions({ state, send }: { state: Snapshot; send: Send }) {
           />
         </label>
         {error && <p className="form-error" role="alert">{error}</p>}
+        {!editing && (
+          <select value={category} onChange={(e) => setCategory(e.target.value as Category)} aria-label="Tipo de pregunta al azar">
+            <option value="todas">🎲 De todo un poco</option>
+            {Object.entries(QUESTION_BANK).map(([key, { label }]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </select>
+        )}
         <div className="row">
           {editing ? (
             <button type="button" className="btn ghost small" onClick={reset}>Cancelar</button>
           ) : (
-            <button type="button" className="btn ghost small" onClick={inspire} disabled={full}>🎲 Inspírame</button>
+            <button type="button" className="btn ghost small" onClick={inspire} disabled={full}>🎲 Dame una</button>
           )}
           <button className="btn accent grow" disabled={busy || full || !text.trim()}>
             {editing ? 'Guardar cambios' : 'Añadir pregunta'}

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { powersFor } from '../shared/constants.ts';
 import { finalStats, shuffle, tally } from '../server/src/game/rules.ts';
+import { QUESTION_BANK, randomQuestion } from '../client/src/lib/questionBank.ts';
 import { comparisonKey, isRocio, rocioName, validateNickname, validateQuestion } from '../shared/validation.ts';
 
 const people = ['Carlos', 'Pablo', 'Marcos'].map((nickname, i) => ({ id: nickname, nickname, avatar: i, status: 'active' as const }));
@@ -77,4 +78,12 @@ test('nombres de Rocío', () => {
   for (const name of ['Rosa', 'Rosi', 'Rocco', 'Roberto', 'Ramiro', 'Rocinante']) assert.ok(!isRocio(name), name);
   assert.equal(rocioName('Rocío', 'perra'), 'Rocío (perra)');
   assert.equal(rocioName('Rocío (perra)', 'humana'), 'Rocío (humana)');
+});
+
+test('banco de preguntas', () => {
+  const all = Object.values(QUESTION_BANK).flatMap((c) => c.questions);
+  for (const q of all) assert.deepEqual(validateQuestion(q), { ok: true, value: q }, q);
+  assert.equal(new Set(all.map(comparisonKey)).size, all.length, 'sin repetidas');
+  assert.ok(QUESTION_BANK.picante.questions.includes(randomQuestion('picante', [])));
+  assert.equal(randomQuestion('picante', [...QUESTION_BANK.picante.questions]), '');
 });

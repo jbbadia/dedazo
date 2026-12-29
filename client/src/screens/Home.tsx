@@ -58,7 +58,7 @@ export function Home({ send, online }: { send: Send; online: boolean }) {
         <h1>
           <img
             className="hero-logo"
-            src={`${import.meta.env.BASE_URL}logo.jpg`}
+            src={`${import.meta.env.BASE_URL}logo.webp`}
             width={1000}
             height={1000}
             alt="Rociobable: ¿Quién es más probable que…?"

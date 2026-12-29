@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
-import { chromium, type Page } from 'playwright-core';
+import { chromium, devices, webkit, type Page } from 'playwright-core';
 import { createApp } from '../server/src/app.ts';
 import { loadConfig } from '../server/src/config.ts';
 
@@ -15,11 +15,14 @@ const app = createApp({ ...loadConfig(), databaseFile: ':memory:' });
 await new Promise<void>((resolve) => app.server.listen(0, resolve));
 const url = external ?? `http://localhost:${(app.server.address() as AddressInfo).port}`;
 
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' });
+const browser = process.env.BROWSER_CHANNEL === 'webkit' ? await webkit.launch() : await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' });
 const problems: string[] = [];
 
 async function phone(name: string, viewport = { width: 390, height: 844 }): Promise<Page> {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: viewport.width < 500 });
+  // DEVICE="iPhone 13" o DEVICE="Pixel 7" imita ese móvil.
+  const context = await browser.newContext(process.env.DEVICE && viewport.width < 500
+    ? devices[process.env.DEVICE]!
+    : { viewport, deviceScaleFactor: 1, hasTouch: viewport.width < 500 });
   const page = await context.newPage();
   page.on('console', (m) => m.type() === 'error' && problems.push(`${name}: ${m.text()}`));
   page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`));
@@ -71,7 +74,11 @@ try {
       await page.locator('.question-list li').nth(n).waitFor();
     }
   }
+  await pablo.getByLabel('Tipo de pregunta al azar').selectOption('picante');
+  await pablo.getByRole('button', { name: /Dame una/ }).click();
+  assert.notEqual(await pablo.locator('textarea').inputValue(), '');
   await shot(pablo, '02-lobby-preguntas');
+  await pablo.locator('textarea').fill('');
   await host.getByRole('tab', { name: /Jugadores/ }).click();
   await shot(host, '03-lobby-jugadores');
   await host.getByRole('tab', { name: 'Ajustes' }).click();
@@ -137,7 +144,7 @@ try {
   ]) {
     const width = await marcos.evaluate(async (name) => {
       const img = new Image();
-      img.src = new URL(`rocio/${name}.jpg`, document.baseURI).href;
+      img.src = new URL(`rocio/${name}.webp`, document.baseURI).href;
       await img.decode();
       return img.naturalWidth;
     }, pose);

@@ -6,6 +6,7 @@ import { Countdown } from '../components/Countdown.tsx';
 import { ConfirmButton, Modal } from '../components/Modal.tsx';
 import { PlayerList } from '../components/PlayerList.tsx';
 import { preloadRocio, Rocio } from '../components/Rocio.tsx';
+import { useWakeLock } from '../lib/wakeLock.ts';
 import type { Send, Snapshot } from '../net/useGame.ts';
 import { BombOverlay, PowerCard, PowerOverlay, PowerReveal } from './Powers.tsx';
 import { Gifts, MiniGame } from './Minigames.tsx';
@@ -18,6 +19,7 @@ export function Game({ state, send }: { state: Snapshot; send: Send }) {
   const amHost = state.meId === state.hostId;
   const done = round.number - 1 + (state.phase === 'results' ? 1 : 0);
   useEffect(preloadRocio, []);
+  useWakeLock();
 
   return (
     <main className="game">

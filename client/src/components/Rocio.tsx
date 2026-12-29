@@ -19,7 +19,7 @@ const POSES = {
 };
 export type Pose = keyof typeof POSES;
 
-const source = (pose: Pose) => `${import.meta.env.BASE_URL}rocio/${pose}.jpg`;
+const source = (pose: Pose) => `${import.meta.env.BASE_URL}rocio/${pose}.webp`;
 
 /** Las descarga antes de necesitarlas: la del olfateo solo se ve un instante. */
 export function preloadRocio() {
