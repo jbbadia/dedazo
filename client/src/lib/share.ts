@@ -1,5 +1,5 @@
 export const inviteLink = (code: string, password: string | null) =>
-  `${location.origin}/?sala=${code}${password ? `#clave=${password}` : ''}`;
+  `${location.origin}${location.pathname}?sala=${code}${password ? `#clave=${password}` : ''}`;
 
 /** La clave viaja en el fragmento (#), que el navegador nunca envía al servidor. */
 export function readInvite() {

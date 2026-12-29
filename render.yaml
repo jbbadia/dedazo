@@ -6,3 +6,6 @@ services:
     plan: free
     region: frankfurt
     healthCheckPath: /health
+    envVars:
+      - key: ALLOWED_ORIGINS
+        value: https://jbbadia.github.io

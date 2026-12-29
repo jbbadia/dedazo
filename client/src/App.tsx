@@ -1,4 +1,5 @@
 import { Logo } from './components/Logo.tsx';
+import { WakingHint } from './components/WakingHint.tsx';
 import { useGame } from './net/useGame.ts';
 import { Final } from './screens/Final.tsx';
 import { Game } from './screens/Game.tsx';
@@ -14,6 +15,7 @@ export function App() {
       <main className="center-screen">
         <Logo size="xl" />
         <p className="muted pulse">Volviendo a tu sala…</p>
+        {!online && <WakingHint />}
       </main>
     ) : (
       <Home send={send} online={online} />

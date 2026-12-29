@@ -6,7 +6,15 @@ Juego multijugador en tiempo real para jugar con amigos desde el móvil: sala pr
 
 [![Publicar en Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/jbbadia/dedazo)
 
-Pulsa el botón, entra con tu cuenta de GitHub y confirma. Render compila la app y te da una dirección `https://….onrender.com` para compartir. GitHub Pages no sirve aquí porque el juego necesita un servidor encendido.
+La web se publica en https://jbbadia.github.io/dedazo/ y el servidor en Render, porque GitHub Pages no puede ejecutarlo.
+
+1. Pulsa el botón, entra con tu cuenta de GitHub y confirma. Render te da una dirección `https://….onrender.com`.
+2. Guárdala como variable del repositorio `SERVER_URL` y lanza el flujo «Web (GitHub Pages)»:
+
+```bash
+gh variable set SERVER_URL --body https://TU-SERVICIO.onrender.com
+gh workflow run pages.yml
+```
 
 Con el plan gratuito, tras 15 minutos sin uso el servidor se duerme: la primera visita tarda cerca de un minuto y las salas anteriores se borran.
 
@@ -83,5 +91,6 @@ Sirve cualquier hosting que admita un proceso Node persistente con WebSockets y 
 | `ACCESS_PER_MINUTE` (crear/entrar por IP) | 60 |
 | `ACTIONS_PER_5S` (por conexión) | 40 |
 | `TRUST_PROXY` | desactivado |
+| `ALLOWED_ORIGINS` (webs externas que pueden conectarse) | ninguna |
 
 La contraseña de sala se guarda legible en la base de datos porque el administrador necesita consultarla; los tokens de sesión se guardan solo como hash.

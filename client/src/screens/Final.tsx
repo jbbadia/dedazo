@@ -14,7 +14,7 @@ export function Final({ state, send }: { state: Snapshot; send: Send }) {
 
   const newGame = async () => {
     // La pantalla de inicio lee el fragmento para abrir «Crear sala»; hay que ponerlo antes de salir.
-    history.replaceState(null, '', '/#crear');
+    history.replaceState(null, '', `${import.meta.env.BASE_URL}#crear`);
     await send('room:leave', {});
   };
 

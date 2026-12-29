@@ -42,11 +42,12 @@ export function createApp(config: Config) {
     // Detecta pronto los móviles que se quedan sin red.
     pingInterval: 10_000,
     pingTimeout: 8_000,
-    // Rechaza conexiones abiertas desde otras webs.
+    cors: { origin: config.allowedOrigins },
+    // Rechaza conexiones abiertas desde webs no autorizadas.
     allowRequest: (req, callback) => {
       const { origin, host } = req.headers;
-      let allowed = !origin;
-      if (origin) {
+      let allowed = !origin || config.allowedOrigins.includes(origin);
+      if (origin && !allowed) {
         try {
           allowed = new URL(origin).host === host;
         } catch {

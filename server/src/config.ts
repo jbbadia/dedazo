@@ -20,6 +20,8 @@ export interface Config {
   /** Acciones por conexión cada 5 segundos. */
   actionsPer5s: number;
   trustProxy: boolean;
+  /** Webs de otros dominios que pueden conectarse (la de GitHub Pages). */
+  allowedOrigins: string[];
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -33,5 +35,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     accessPerMinute: int(env.ACCESS_PER_MINUTE, 60),
     actionsPer5s: int(env.ACTIONS_PER_5S, 40),
     trustProxy: env.TRUST_PROXY === '1',
+    allowedOrigins: (env.ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean),
   };
 }

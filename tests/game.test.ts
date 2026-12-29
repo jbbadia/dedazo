@@ -115,6 +115,19 @@ describe('partida en tiempo real', () => {
     await intruder.refused('room:join', { code, password, nickname: 'Eva' }, 'ROOM_FULL');
   });
 
+  test('solo se conectan la propia web y las autorizadas', async () => {
+    await app.close();
+    await boot({ allowedOrigins: ['https://ejemplo.github.io'] });
+    const connects = (origin: string) =>
+      new Promise<boolean>((resolve) => {
+        const socket = io(url, { transports: ['websocket'], reconnection: false, extraHeaders: { origin } });
+        socket.on('connect', () => (socket.close(), resolve(true)));
+        socket.on('connect_error', () => (socket.close(), resolve(false)));
+      });
+    assert.equal(await connects('https://ejemplo.github.io'), true);
+    assert.equal(await connects('https://otra-web.example'), false);
+  });
+
   test('solo el administrador controla y los datos ajenos no se filtran', async () => {
     const [host, guest] = await room();
     assert.equal(guest!.state.password, null);

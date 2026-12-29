@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { LIMITS } from '../../../shared/constants.ts';
 import { normalizeAccess, validateNickname } from '../../../shared/validation.ts';
 import { Logo } from '../components/Logo.tsx';
+import { WakingHint } from '../components/WakingHint.tsx';
 import { readInvite } from '../lib/share.ts';
 import { savedSession } from '../lib/storage.ts';
 import type { Send } from '../net/useGame.ts';
@@ -30,7 +31,7 @@ export function Home({ send, online }: { send: Send; online: boolean }) {
         ? await send('room:create', { nickname: name.value })
         : await send('room:join', { code, password, nickname: name.value });
     setBusy(false);
-    if (reply.ok) history.replaceState(null, '', '/');
+    if (reply.ok) history.replaceState(null, '', import.meta.env.BASE_URL);
     else setError(reply.error);
   };
 
@@ -112,6 +113,7 @@ export function Home({ send, online }: { send: Send; online: boolean }) {
           <button className="btn primary big" disabled={busy || !online}>
             {!online ? 'Conectando…' : tab === 'create' ? 'Crear sala privada' : 'Entrar en la sala'}
           </button>
+          {!online && <WakingHint />}
         </form>
       </section>
     </main>

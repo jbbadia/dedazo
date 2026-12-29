@@ -9,9 +9,11 @@ import { loadConfig } from '../server/src/config.ts';
 const shots = new URL('./screenshots/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 mkdirSync(shots, { recursive: true });
 
-const app = createApp({ ...loadConfig({}), databaseFile: ':memory:' });
+// E2E_URL permite probar una web ya desplegada en lugar de levantar una local.
+const external = process.env.E2E_URL?.replace(/\/$/, '');
+const app = createApp({ ...loadConfig(), databaseFile: ':memory:' });
 await new Promise<void>((resolve) => app.server.listen(0, resolve));
-const url = `http://localhost:${(app.server.address() as AddressInfo).port}`;
+const url = external ?? `http://localhost:${(app.server.address() as AddressInfo).port}`;
 
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge' });
 const problems: string[] = [];
@@ -33,7 +35,7 @@ const shot = async (page: Page, file: string) => {
 
 try {
   const host = await phone('host');
-  await host.goto(url);
+  await host.goto(`${url}/`);
   await shot(host, '01-inicio');
   await host.getByRole('tab', { name: 'Crear sala' }).click();
   await host.getByLabel('Tu nombre').fill('Carlos');
