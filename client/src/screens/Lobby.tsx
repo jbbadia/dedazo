@@ -114,8 +114,8 @@ function Invite({ state, send, notify }: { state: Snapshot; send: Send; notify: 
   const [qr, setQr] = useState('');
   const link = inviteLink(state.code, state.password);
   const message = state.password
-    ? `¡Juega conmigo a Fábrica de Verdes! Sala ${state.code} · Contraseña ${state.password}\n${link}`
-    : `¡Juega conmigo a Fábrica de Verdes! Sala ${state.code} (pide la contraseña)\n${link}`;
+    ? `¡Juega conmigo a Rociobable! Sala ${state.code} · Contraseña ${state.password}\n${link}`
+    : `¡Juega conmigo a Rociobable! Sala ${state.code} (pide la contraseña)\n${link}`;
 
   useEffect(() => {
     if (qrOpen) QRCode.toDataURL(link, { width: 560, margin: 2 }).then(setQr);
