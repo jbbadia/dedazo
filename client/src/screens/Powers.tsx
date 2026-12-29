@@ -5,6 +5,61 @@ import { Rocio } from '../components/Rocio.tsx';
 import { drinkOrder, sipsLabel } from '../lib/drinks.ts';
 import type { Send, Snapshot } from '../net/useGame.ts';
 
+const seenKey = (code: string) => `rociobable.poder:${code}`;
+
+const wasSeen = (code: string) => {
+  try {
+    return sessionStorage.getItem(seenKey(code)) !== null;
+  } catch {
+    return false;
+  }
+};
+
+/** En el lobby se olvida, para avisar de nuevo en la siguiente partida. */
+export function forgetPowerReveal(code: string) {
+  try {
+    sessionStorage.removeItem(seenKey(code));
+  } catch {
+    // Sin almacenamiento no hay nada que olvidar.
+  }
+}
+
+/** Aviso a pantalla completa del poder que te ha tocado, una vez por partida. */
+export function PowerReveal({ state }: { state: Snapshot }) {
+  const [seen, setSeen] = useState(() => wasSeen(state.code));
+  const mine = state.myPower;
+  // El botón de emergencia tiene prioridad sobre este aviso.
+  const alarm = state.event?.kind === 'button' && state.event.loserIds === null;
+  if (!mine || mine.used || seen || alarm) return null;
+  const power = POWERS[mine.kind];
+  const voting = mine.kind === 'shield' || mine.kind === 'double';
+
+  const close = () => {
+    setSeen(true);
+    try {
+      sessionStorage.setItem(seenKey(state.code), '1');
+    } catch {
+      // Si no se puede guardar, se volverá a mostrar al recargar.
+    }
+  };
+
+  return (
+    <div className="paused reveal" role="alertdialog" aria-label="Te ha tocado un poder">
+      <div className="card">
+        <p className="muted">Te ha tocado un poder</p>
+        <span className="big-emoji" aria-hidden>{power.icon}</span>
+        <h2>{power.name}</h2>
+        <p>{power.help}</p>
+        <p className="muted small">
+          {voting ? 'Úsalo mientras se vota.' : 'Úsalo cuando quieras durante la partida.'} Solo una vez.
+        </p>
+        <p className="secret">🤫 Es secreto: no se lo enseñes a nadie.</p>
+        <button className="btn primary big" onClick={close}>Entendido</button>
+      </div>
+    </div>
+  );
+}
+
 /** Tu poder secreto y el botón para gastarlo. */
 export function PowerCard({ state, send }: { state: Snapshot; send: Send }) {
   const [open, setOpen] = useState(false);
@@ -30,7 +85,7 @@ export function PowerCard({ state, send }: { state: Snapshot; send: Send }) {
       {state.myShield && <p className="muted small center">🛡️ Escudo activado para esta ronda.</p>}
       {open && !mine.used && (
         <Modal title={`${power.icon} ${power.name}`} onClose={() => setOpen(false)}>
-          <p className="muted">{power.help} Solo se puede usar una vez por partida.</p>
+          <p className="muted">{power.help} Solo se puede usar una vez por partida. 🤫 Es secreto.</p>
           {wrongMoment && <p className="form-error">Espera a la siguiente votación.</p>}
           {mine.kind === 'order' ? (
             <div className="stack">

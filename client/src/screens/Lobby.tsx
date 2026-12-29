@@ -5,6 +5,7 @@ import { ConfirmButton, Modal } from '../components/Modal.tsx';
 import { PlayerList } from '../components/PlayerList.tsx';
 import { copyText, inviteLink } from '../lib/share.ts';
 import type { Send, Snapshot } from '../net/useGame.ts';
+import { forgetPowerReveal } from './Powers.tsx';
 import { Questions } from './Questions.tsx';
 import { Settings } from './Settings.tsx';
 
@@ -22,6 +23,8 @@ export function Lobby({ state, send, notify }: {
   const mine = state.myQuestions.length;
   const missing = Math.max(0, minQuestions - mine);
   const readyCount = state.players.filter((p) => p.ready).length;
+
+  useEffect(() => forgetPowerReveal(state.code), [state.code]);
 
   const start = async () => {
     setStarting(true);

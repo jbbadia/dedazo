@@ -80,6 +80,9 @@ try {
   };
 
   // Un poder en directo: se busca a quien le haya tocado algo que salte a todos.
+  for (const page of all) await page.locator('.reveal').waitFor();
+  await shot(host, '15-te-ha-tocado');
+  for (const page of all) await page.getByRole('button', { name: 'Entendido' }).click();
   for (const page of all) await page.locator('.power').waitFor();
   await shot(host, '13-poder');
 
@@ -159,6 +162,8 @@ try {
     }
   }
   await host.getByRole('button', { name: 'Empezar partida' }).click();
+  // En una partida nueva se vuelve a avisar del poder.
+  for (const page of all) await page.getByRole('button', { name: 'Entendido' }).click();
   await host.getByRole('button', { name: /Control/ }).click();
   await host.getByRole('button', { name: 'Finalizar partida' }).click();
   await host.getByRole('button', { name: 'Finalizar', exact: true }).click();

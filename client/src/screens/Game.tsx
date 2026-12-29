@@ -7,7 +7,7 @@ import { ConfirmButton, Modal } from '../components/Modal.tsx';
 import { PlayerList } from '../components/PlayerList.tsx';
 import { preloadRocio, Rocio } from '../components/Rocio.tsx';
 import type { Send, Snapshot } from '../net/useGame.ts';
-import { PowerCard, PowerOverlay } from './Powers.tsx';
+import { PowerCard, PowerOverlay, PowerReveal } from './Powers.tsx';
 import { Results } from './Results.tsx';
 
 export function Game({ state, send }: { state: Snapshot; send: Send }) {
@@ -45,6 +45,7 @@ export function Game({ state, send }: { state: Snapshot; send: Send }) {
         <Results key={round.id} state={state} round={round} send={send} />
       )}
 
+      <PowerReveal state={state} />
       <PowerOverlay state={state} send={send} />
 
       {state.paused && (
