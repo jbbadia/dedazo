@@ -1,6 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { DEFAULT_SETTINGS } from '../../../shared/constants.ts';
-import type { Direction, MiniGameKind, Phase, PlayerStatus, PowerEvent, PowerKind, PowerState, PowerView, RandomEventKind, RoomSettings, RoundResult } from '../../../shared/types.ts';
+import type { MiniGameKind, Phase, PlayerStatus, PowerEvent, PowerKind, PowerState, PowerView, RandomEventKind, RoomSettings, RoundResult } from '../../../shared/types.ts';
 
 export interface Bomb {
   id: string;
@@ -24,10 +24,8 @@ export interface MiniGame {
   loserIds: string[] | null;
   resolvedAt: number;
   holderId?: string;
-  pointerId?: string;
-  turn?: number;
-  picks?: Record<string, Direction>;
-  last?: { pointerId: string; point: Direction; look: Direction } | null;
+  judgeId?: string;
+  wins?: Record<string, number>;
   startedAt?: Record<string, number>;
   times?: Record<string, number>;
 }

@@ -67,8 +67,10 @@ export const EVENTS = {
 
 export const POTATO_MS = 10_000;
 export const BONE_MS = 6_000;
-export const DUEL_TURN_MS = 10_000;
-export const DUEL_MAX_TURNS = 10;
+/** Margen para jugar el duelo en persona; si nadie lo marca, se anula. */
+export const DUEL_LIMIT_MS = 180_000;
+/** Al mejor de tres. */
+export const DUEL_WINS = 2;
 export const CLOCK_LIMIT_MS = 30_000;
 export const CLOCK_TARGET_MS = 10_000;
 export const GIFT_SIPS = 2;

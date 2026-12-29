@@ -83,7 +83,7 @@ export function buildStates(
       loserIds: game.loserIds,
       potato: game.kind === 'potato' ? { holderId: game.holderId! } : undefined,
       duel: game.kind === 'duel'
-        ? { playerIds: game.playerIds, pointerId: game.pointerId!, turn: game.turn!, chosen: game.picks![meId] !== undefined, last: game.last ?? null }
+        ? { playerIds: game.playerIds, judgeId: game.judgeId!, wins: game.wins! }
         : undefined,
       clock: game.kind === 'clock'
         ? {

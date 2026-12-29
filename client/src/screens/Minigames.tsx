@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
-import { BONE_MS, DUEL_TURN_MS, POTATO_MS } from '../../../shared/constants.ts';
-import type { Direction, MiniGameView } from '../../../shared/types.ts';
+import { BONE_MS, POTATO_MS } from '../../../shared/constants.ts';
+import type { MiniGameView } from '../../../shared/types.ts';
 import { Rocio } from '../components/Rocio.tsx';
 import { drinkOrder } from '../lib/drinks.ts';
 import type { Send, Snapshot } from '../net/useGame.ts';
 
-const ARROWS: Record<Direction, string> = { up: '⬆️', left: '⬅️', right: '➡️', down: '⬇️' };
 const TITLES = { potato: '🥔 ¡Patata caliente!', bone: '🦴 ¡El hueso de Rocío!', duel: '⚔️ Duelo', clock: '⏱️ Reloj ciego' };
 
 const Fuse = ({ game, total }: { game: MiniGameView; total: number }) => (
   <div className="fuse">
-    <div key={`${game.id}:${game.duel?.turn}`} style={{ animationDuration: `${total}ms`, animationDelay: `${game.remainingMs - total}ms` }} />
+    <div key={game.id} style={{ animationDuration: `${total}ms`, animationDelay: `${game.remainingMs - total}ms` }} />
   </div>
 );
 
@@ -65,33 +64,33 @@ export function MiniGame({ state, send }: { state: Snapshot; send: Send }) {
 
         {duel && (
           <>
-            <p className="muted">{duel.playerIds.map(name).join(' contra ')} · turno {duel.turn}</p>
-            {duel.last && (
-              <p>
-                {name(duel.last.pointerId)} señaló {ARROWS[duel.last.point]} y la cabeza fue {ARROWS[duel.last.look]}
-              </p>
-            )}
+            <p>A señalar y girar la cabeza, <strong>al mejor de tres</strong>.</p>
+            <div className="versus">
+              {duel.playerIds.map((id) => (
+                <div key={id}>
+                  <strong>{name(id)}</strong>
+                  <span>{duel.wins[id] ?? 0}</span>
+                </div>
+              ))}
+            </div>
           </>
         )}
         {running && duel && (
-          !duel.playerIds.includes(state.meId) ? (
-            <p className="pulse">👀 Mirando el duelo…</p>
-          ) : duel.chosen ? (
-            <p className="pulse">Esperando a tu rival…</p>
-          ) : (
+          state.meId === duel.judgeId || state.meId === state.hostId ? (
             <>
-              <p>
-                <strong>{duel.pointerId === state.meId ? '👉 ¿Hacia dónde señalas?' : '🙂 ¿Hacia dónde giras la cabeza?'}</strong>
+              <p className="muted">
+                {state.meId === duel.judgeId ? '⚖️ Eres el juez: marca quién gana cada asalto.' : `⚖️ Juez: ${name(duel.judgeId)}. Como administrador también puedes marcarlo.`}
               </p>
-              <div className="pad">
-                {(Object.keys(ARROWS) as Direction[]).map((d) => (
-                  <button key={d} className={`btn ghost ${d}`} aria-label={d} onClick={() => act(d)}>{ARROWS[d]}</button>
+              <div className="stack full">
+                {duel.playerIds.map((id) => (
+                  <button key={id} className="btn ghost" onClick={() => act(id)}>Asalto para {name(id)}</button>
                 ))}
               </div>
             </>
+          ) : (
+            <p className="pulse">⚖️ {name(duel.judgeId)} es el juez.</p>
           )
         )}
-        {running && duel && <Fuse game={game} total={DUEL_TURN_MS} />}
 
         {running && clock && (
           <>

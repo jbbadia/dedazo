@@ -167,9 +167,9 @@ main { width: 100%; max-width: 34rem; margin: 0 auto; padding: 0 1rem max(1rem, 
 .roulette.done { border-style: solid; border-color: var(--lime); color: var(--lime); animation: pop 0.5s; }
 
 .gifts { text-align: center; padding: 0.6rem; border-radius: 16px; border: 2px dashed var(--lime); display: flex; flex-direction: column; gap: 0.5rem; }
-.pad { display: grid; grid-template-areas: '. up .' 'left . right' '. down .'; gap: 0.4rem; }
-.pad button { font-size: 1.8rem; min-width: 4.5rem; }
-.pad .up { grid-area: up; } .pad .down { grid-area: down; } .pad .left { grid-area: left; } .pad .right { grid-area: right; }
+.versus { display: flex; gap: 0.6rem; align-self: stretch; }
+.versus div { flex: 1; min-width: 0; background: var(--bg); border-radius: 14px; padding: 0.5rem; overflow-wrap: anywhere; }
+.versus span { display: block; font-family: var(--display); font-size: 2.4rem; font-weight: 800; color: var(--lime); }
 .big-red.bone { font-size: 4.5rem; }
 .times { list-style: none; margin: 0; padding: 0; }
 

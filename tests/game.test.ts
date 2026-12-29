@@ -633,19 +633,21 @@ describe('ideas aprobadas', () => {
     await players[0].until((s) => s.game?.loserIds?.length === 0);
   });
 
-  test('duelo: se cambian los papeles hasta que la cabeza sigue al dedo', async () => {
+  test('duelo: se eligen dos y un juez marca al mejor de tres', async () => {
     const players = await event('duel');
     const first = (await players[0].until((s) => s.game)).game!;
-    const pair = players.filter((p) => first.duel!.playerIds.includes(p.id()));
-    assert.equal(pair.length, 2);
-    const pointer = pair.find((p) => p.id() === first.duel!.pointerId)!;
-    const turner = pair.find((p) => p !== pointer)!;
-    await pointer.ok('game:act', { gameId: first.id, value: 'up' });
-    await turner.ok('game:act', { gameId: first.id, value: 'down' });
-    await players[0].until((s) => s.game?.duel?.turn === 2 && s.game.duel.pointerId === turner.id());
-    await turner.ok('game:act', { gameId: first.id, value: 'left' });
-    await pointer.ok('game:act', { gameId: first.id, value: 'left' });
-    await players[0].until((s) => s.game?.loserIds?.[0] === pointer.id());
+    const { playerIds, judgeId } = first.duel!;
+    assert.equal(playerIds.length, 2);
+    assert.ok(!playerIds.includes(judgeId));
+    const judge = players.find((p) => p.id() === judgeId)!;
+    const [one, two] = playerIds as [string, string];
+    const duelist = players.find((p) => p.id() === one && p !== players[0]) ?? players.find((p) => p.id() === two && p !== players[0])!;
+    await duelist.refused('game:act', { gameId: first.id, value: one }, 'FORBIDDEN');
+    await judge.ok('game:act', { gameId: first.id, value: one });
+    await judge.ok('game:act', { gameId: first.id, value: two });
+    await players[0].until((s) => s.game?.duel?.wins[two] === 1 && s.game.loserIds === null);
+    await judge.ok('game:act', { gameId: first.id, value: one });
+    await players[0].until((s) => s.game?.loserIds?.[0] === two);
   });
 
   test('reloj ciego: bebe quien más se aleja', async () => {

@@ -35,7 +35,6 @@ export interface PowerView {
 }
 export type RandomEventKind =
   | 'favorite' | 'chaos' | 'bomb' | 'reverse' | 'bone' | 'shuffle' | 'prize' | 'duel' | 'toast' | 'clock';
-export type Direction = 'up' | 'down' | 'left' | 'right';
 export type MiniGameKind = 'potato' | 'bone' | 'duel' | 'clock';
 
 export interface MiniGameView {
@@ -49,10 +48,9 @@ export interface MiniGameView {
   potato?: { holderId: string };
   duel?: {
     playerIds: string[];
-    pointerId: string;
-    turn: number;
-    chosen: boolean;
-    last: { pointerId: string; point: Direction; look: Direction } | null;
+    judgeId: string;
+    /** Asaltos ganados por cada duelista. */
+    wins: Record<string, number>;
   };
   clock?: {
     started: boolean;

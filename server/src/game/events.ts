@@ -92,9 +92,10 @@ export function fireEvent(room: Room, repo: Repository, connected: Player[], act
       startGame(room, 'bone', [pick(ids)], now);
       break;
     case 'duel': {
-      if (ids.length < 2) return true;
-      const pair = shuffle(ids).slice(0, 2);
-      startGame(room, 'duel', pair, now, { pointerId: pair[0], turn: 1, picks: {}, last: null });
+      // Dos duelistas y un juez distinto.
+      if (ids.length < 3) return true;
+      const [first, second, judgeId] = shuffle(ids) as [string, string, string];
+      startGame(room, 'duel', [first, second], now, { judgeId, wins: {} });
       break;
     }
     case 'clock':
