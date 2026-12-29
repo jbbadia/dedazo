@@ -137,6 +137,44 @@ describe('partida en tiempo real', () => {
     await host.until((s) => s.players.some((p) => p.nickname === 'Rocio (perra)'));
   });
 
+  test('partida entre dos: se puede señalar a cualquiera de los dos', async () => {
+    const players = await room(['Carlos', 'Pablo']);
+    const [host, guest] = players as [Client, Client];
+    await writeQuestions(players);
+    await startGame(players);
+    assert.equal(host.state.round!.candidateIds.length, 2);
+    assert.ok(!host.state.myPowers.some((p) => p.kind === 'soulmate'));
+    await host.ok('vote:cast', { roundId: host.state.round!.id, targetId: host.id() });
+    await guest.ok('vote:cast', { roundId: guest.state.round!.id, targetId: host.id() });
+    await guest.until((s) => s.phase === 'results');
+    assert.deepEqual(guest.state.round!.result!.winnerIds, [host.id()]);
+  });
+
+  test('entre dos: botón a tiempo, duelo y bomba', async () => {
+    const players = await room(['Carlos', 'Pablo']);
+    const [host, guest] = players as [Client, Client];
+    await writeQuestions(players);
+    await startGame(players);
+    give([[host, 'button']]);
+    await useOk(host);
+    await guest.until((s) => s.event?.kind === 'button');
+    await guest.ok('button:tap', { eventId: guest.state.event!.id });
+    await host.until((s) => s.event?.loserIds);
+    assert.deepEqual(host.state.event!.loserIds, []);
+
+    await host.ok('test:mode', { enabled: true, password: 'clave-de-prueba' });
+    await host.ok('test:event', { kind: 'duel' });
+    const { game } = await host.until((s) => s.game?.kind === 'duel');
+    assert.equal(game!.duel!.judgeId, host.id());
+    for (let i = 0; i < 2; i++) await host.ok('game:act', { gameId: game!.id, value: guest.id() });
+    await guest.until((s) => s.game?.loserIds);
+    assert.deepEqual(guest.state.game!.loserIds, [host.id()]);
+
+    await host.ok('test:event', { kind: 'bomb' });
+    await host.until((s) => s.event?.kind === 'favorite');
+    assert.equal(host.state.bomb, null);
+  });
+
   test('acceso a salas privadas', async () => {
     const [host, , ] = await room();
     const { code, password } = host!.state;

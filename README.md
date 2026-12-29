@@ -34,7 +34,7 @@ npm start
 
 Al arrancar se muestran las direcciones. Para jugar en casa, abre en todos los móviles (mismo Wi-Fi) la dirección `http://192.168.x.x:3000` que aparece en la consola; el enlace y el código QR de la sala usan la dirección desde la que entre el administrador. Si Windows pregunta por el cortafuegos, permite el acceso en redes privadas.
 
-Hacen falta **3 jugadores** como mínimo.
+Hacen falta **2 jugadores** como mínimo. Entre dos se puede votar a uno mismo (si no, siempre habría empate).
 
 ## Desarrollo
 

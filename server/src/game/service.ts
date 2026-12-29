@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BUTTON_MS, DEFAULT_SETTINGS, EVENTS, GIFT_SIPS, LIMITS, POWERS, powersFor } from '../../../shared/constants.ts';
+import { BUTTON_MS, canSelfVote, DEFAULT_SETTINGS, EVENTS, GIFT_SIPS, LIMITS, POWERS, powersFor } from '../../../shared/constants.ts';
 import type { PowerEvent, PowerKind, RandomEventKind, RoomSettings, Session } from '../../../shared/types.ts';
 import { comparisonKey, isRocio, normalizeAccess, rocioName, validateNickname, validateQuestion } from '../../../shared/validation.ts';
 import type { Config } from '../config.ts';
@@ -261,7 +261,7 @@ export class GameService {
       if (!target || target.roomId !== room.id || target.status !== 'active') {
         return fail('INVALID_TARGET', 'No puedes votar a esa persona.');
       }
-      if (target.id === player.id && !room.settings.allowSelfVote) fail('SELF_VOTE', 'En esta sala no puedes votarte.');
+      if (target.id === player.id && !canSelfVote(room.settings, this.activePlayers(room.id).length)) fail('SELF_VOTE', 'En esta sala no puedes votarte.');
       if (this.repo.votes(round.id).some((v) => v.voterId === player.id)) fail('ALREADY_VOTED', 'Ya has votado en esta ronda.');
 
       this.repo.insertVote(round.id, player.id, target.id);
@@ -527,7 +527,8 @@ export class GameService {
     const stillHere = new Set(this.activePlayers(room.id).map((p) => p.id));
     const missing = event.participantIds.filter((id) => stillHere.has(id) && !event.tappedIds.includes(id));
     if (missing.length && this.now() < event.endsAt) return false;
-    event.loserIds = missing.length ? missing : event.tappedIds.slice(-1);
+    // Si solo pulsaba una persona, llegar a tiempo basta.
+    event.loserIds = missing.length ? missing : event.participantIds.length > 1 ? event.tappedIds.slice(-1) : [];
     event.createdAt = this.now();
     event.loserIds = [...new Set(event.loserIds.flatMap((id) => punish(this.repo, room, id, event.sips)))];
     this.repo.saveRoom(room);
@@ -550,7 +551,8 @@ export class GameService {
       this.repo.resetPlayer(player.id);
       if (!enabled) continue;
       // Distintos para cada persona y empezando por los menos repartidos.
-      const hand = shuffle(kinds).sort((a, b) => dealt.get(a)! - dealt.get(b)!).slice(0, each);
+      // Entre dos, el alma gemela no tiene gracia: beberían siempre los dos.
+      const hand = shuffle(kinds.filter((k) => k !== 'soulmate' || players.length > 2)).sort((a, b) => dealt.get(a)! - dealt.get(b)!).slice(0, each);
       for (const kind of hand) {
         this.repo.insertPower(randomUUID(), player.id, kind);
         dealt.set(kind, dealt.get(kind)! + 1);

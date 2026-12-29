@@ -1,3 +1,4 @@
+import { canSelfVote } from '../../../shared/constants.ts';
 import type { MiniGameView, RoomState, RoundView } from '../../../shared/types.ts';
 import type { Player, Repository, Room } from '../db/repository.ts';
 import type { Presence } from '../realtime/presence.ts';
@@ -147,7 +148,7 @@ function roundContext(repo: Repository, room: Room, active: Player[], now: numbe
     number: round.position,
     total,
     text: round.text,
-    candidateIds: active.filter((p) => room.settings.allowSelfVote || p.id !== me.id).map((p) => p.id),
+    candidateIds: active.filter((p) => canSelfVote(room.settings, active.length) || p.id !== me.id).map((p) => p.id),
     myVote: votes.find((v) => v.voterId === me.id)?.targetId ?? null,
     votedCount: votedIds.length,
     voterCount: active.length,

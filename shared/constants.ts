@@ -1,14 +1,14 @@
 import type { RoomSettings } from './types.ts';
 
 export const LIMITS = {
-  minPlayersToStart: 3,
+  minPlayersToStart: 2,
   nicknameMin: 2,
   nicknameMax: 16,
   questionMin: 4,
   questionMax: 140,
   questionsPerPlayerMax: 20,
   minQuestionsRange: [1, 10] as const,
-  maxPlayersRange: [3, 20] as const,
+  maxPlayersRange: [2, 20] as const,
   voteTimeRange: [10, 300] as const,
   sipsRange: [1, 5] as const,
   maxPowers: 5,
@@ -34,11 +34,14 @@ export const DEFAULT_SETTINGS: RoomSettings = {
   testMode: false,
 };
 
+/** Entre dos hay que poder votarse: si no, cada ronda sería un empate. */
+export const canSelfVote = (settings: RoomSettings, players: number): boolean => settings.allowSelfVote || players <= 2;
+
 /** Tiempo para pulsar el botón de emergencia. */
 export const BUTTON_MS = 8_000;
 
 export const POWERS = {
-  button: { icon: '🚨', name: 'Botón de emergencia', help: 'Salta a todos en pantalla: el último en pulsar bebe.' },
+  button: { icon: '🚨', name: 'Botón de emergencia', help: 'Salta a todos en pantalla: el último en pulsar bebe. Entre dos, solo bebe si no pulsa a tiempo.' },
   order: { icon: '👉', name: 'La orden', help: 'Eliges a alguien y bebe. Sin discusión.' },
   shield: { icon: '🛡️', name: 'Escudo', help: 'Si sales elegido en esta ronda, no bebes.' },
   double: { icon: '✖️2', name: 'Ronda doble', help: 'Quien salga en esta ronda bebe el doble.' },

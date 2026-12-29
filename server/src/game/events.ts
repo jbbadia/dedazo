@@ -44,7 +44,10 @@ export function fireEvent(room: Room, repo: Repository, connected: Player[], act
     };
   };
 
-  switch (pending.kind) {
+  // Entre dos, la bomba siempre empataría: sale la ruleta.
+  const kind = pending.kind === 'bomb' && ids.length < 3 ? 'favorite' : pending.kind;
+
+  switch (kind) {
     case 'bomb':
       // La votación normal queda congelada mientras dura la bomba.
       freeze(room, now);
@@ -92,9 +95,9 @@ export function fireEvent(room: Room, repo: Repository, connected: Player[], act
       startGame(room, 'bone', [pick(ids)], now);
       break;
     case 'duel': {
-      // Dos duelistas y un juez distinto.
-      if (ids.length < 3) return true;
-      const [first, second, judgeId] = shuffle(ids) as [string, string, string];
+      // Dos duelistas y un juez distinto; si solo hay dos, juzga el administrador.
+      if (ids.length < 2) return true;
+      const [first, second, judgeId = room.hostId] = shuffle(ids) as [string, string, string?];
       startGame(room, 'duel', [first, second], now, { judgeId, wins: {} });
       break;
     }
