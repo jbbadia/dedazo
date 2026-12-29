@@ -154,10 +154,10 @@ function Roulette({ names, winner, sips }: { names: string[]; winner: string; si
   return (
     <>
       <h2>🐶 Favorita de Rocío</h2>
+      <Rocio pose="ruleta" size={160} />
       <div className={`roulette ${done ? 'done' : ''}`} aria-live="polite">{names[step % names.length]}</div>
       {done ? (
         <>
-          <Rocio pose="brindis" />
           <h2>{winner} bebe {sipsLabel(sips)}</h2>
         </>
       ) : (
@@ -190,6 +190,7 @@ export function BombOverlay({ state, send }: { state: Snapshot; send: Send }) {
       <div className="card">
         {running ? (
           <>
+            <Rocio pose="bomba" size={140} />
             <h2>💣 {bomb.stage === 1 ? '¡Bomba sorpresa!' : '¡Empate! Desempate'}</h2>
             <p className="muted">Señala en secreto. La persona más votada bebe.</p>
             {bomb.canVote && !bomb.voted ? (
@@ -266,16 +267,20 @@ export function PowerOverlay({ state, send }: { state: Snapshot; send: Send }) {
               {actor} lo {actor === 'Tú' ? 'has' : 'ha'} activado. El último en pulsar bebe.
             </p>
             {mustTap ? (
-              <button className="big-red" onClick={() => send('button:tap', { eventId: event.id })}>¡PULSA!</button>
+              <>
+                <Rocio pose="boton" size={110} />
+                <button className="big-red" onClick={() => send('button:tap', { eventId: event.id })}>¡PULSA!</button>
+              </>
             ) : (
-              <Rocio pose="olfateando" />
+              <Rocio pose="boton" />
             )}
             <p><strong>{event.tappedIds.length}</strong> de {event.participantIds.length} han pulsado</p>
             <div className="fuse"><div key={event.id} style={{ animationDuration: `${BUTTON_MS}ms`, animationDelay: `${event.remainingMs - BUTTON_MS}ms` }} /></div>
           </>
         ) : (
           <>
-            <Rocio pose="brindis" />
+            {/* Un servidor sin actualizar no manda ilustración. */}
+            <Rocio pose={event.kind === 'chaos' ? 'caos' : event.kind === 'button' ? 'boton' : (event.art ?? 'brindis')} />
             {event.kind === 'notice' && <h2>{event.text}</h2>}
             {event.kind === 'chaos' && (
               <>

@@ -3,8 +3,21 @@ const POSES = {
   campeona: 'Rocío con una copa y una medalla',
   dormida: 'Rocío dormida',
   olfateando: 'Rocío olfateando un rastro',
+  boton: 'Rocío pulsando el botón de emergencia',
+  patata: 'Rocío con la patata caliente',
+  hueso: 'Rocío saltando a por un hueso',
+  duelo: 'Rocío de árbitra',
+  reloj: 'Rocío con los ojos tapados y un cronómetro',
+  interrogatorio: 'Rocío interrogando con un micrófono',
+  trampa: 'Rocío preparando una trampa',
+  ruleta: 'Rocío girando la ruleta',
+  caos: 'Rocío en un torbellino de cervezas',
+  bomba: 'Rocío sujetando una bomba',
+  reves: 'Rocío colgada boca abajo',
+  bano: 'Rocío en la bañera',
+  premio: 'Rocío abriendo un regalo',
 };
-type Pose = keyof typeof POSES;
+export type Pose = keyof typeof POSES;
 
 const source = (pose: Pose) => `${import.meta.env.BASE_URL}rocio/${pose}.jpg`;
 

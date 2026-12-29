@@ -90,11 +90,13 @@ export function Results({ state, round, send }: { state: Snapshot; round: RoundV
       {result.notes?.map((note) => (
         <p className="drink" key={note}>{note}</p>
       ))}
+      {Boolean(result.trapped?.length) && <Rocio pose="trampa" size={140} />}
       {result.trapped?.map((t) => (
         <p className={`drink ${t.voterId === state.meId ? 'me' : ''}`} key={t.voterId + t.trapperId}>
           🪤 {nameOf(t.voterId)} ha caído en la trampa de {nameOf(t.trapperId)} y bebe {sipsLabel(sips)}
         </p>
       ))}
+      {Boolean(result.interrogations?.length) && <Rocio pose="interrogatorio" size={140} />}
       {result.interrogations?.map((i) => (
         <p className={`drink ${i.voterIds.includes(state.meId) ? 'me' : ''}`} key={i.holderId}>
           🎤 {i.voterIds.map(nameOf).join(', ')}: {i.voterIds.length > 1 ? 'tenéis' : 'tienes'} que responder a la pregunta de {nameOf(i.holderId)}

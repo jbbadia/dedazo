@@ -123,7 +123,10 @@ try {
   await host.getByRole('button', { name: /Pausar/ }).click();
   await host.getByRole('button', { name: 'Cerrar', exact: true }).click();
   await marcos.getByText('Partida en pausa').waitFor();
-  for (const pose of ['brindis', 'campeona', 'dormida', 'olfateando']) {
+  for (const pose of [
+    'brindis', 'campeona', 'dormida', 'olfateando', 'boton', 'patata', 'hueso', 'duelo', 'reloj',
+    'interrogatorio', 'trampa', 'ruleta', 'caos', 'bomba', 'reves', 'bano', 'premio',
+  ]) {
     const width = await marcos.evaluate(async (name) => {
       const img = new Image();
       img.src = new URL(`rocio/${name}.jpg`, document.baseURI).href;

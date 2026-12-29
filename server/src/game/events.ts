@@ -37,7 +37,7 @@ export function fireEvent(room: Room, repo: Repository, connected: Player[], act
   const { sips } = room.settings;
   const ids = connected.map((p) => p.id);
 
-  const announce = (patch: { kind: 'favorite' | 'chaos' | 'notice'; targetId?: string; text?: string }) => {
+  const announce = (patch: { kind: 'favorite' | 'chaos' | 'notice'; targetId?: string; text?: string; art?: 'brindis' | 'reves' | 'bano' | 'premio' }) => {
     room.fx.event = {
       id: randomUUID(), actorId: '', targetId: null, blocked: false, sips,
       participantIds: active.map((p) => p.id), tappedIds: [], loserIds: null, endsAt: now, createdAt: now, ...patch,
@@ -66,18 +66,18 @@ export function fireEvent(room: Room, repo: Repository, connected: Player[], act
       break;
     case 'reverse':
       room.fx.reverse = true;
-      announce({ kind: 'notice', text: room.phase === 'voting'
+      announce({ kind: 'notice', art: 'reves', text: room.phase === 'voting'
         ? '🙃 ¡Mundo al revés! En esta ronda bebe la persona menos votada.'
         : '🙃 ¡Mundo al revés! En la próxima ronda bebe la persona menos votada.' });
       break;
     case 'toast':
       for (const id of ids) repo.addDrinks(id, sips);
-      announce({ kind: 'notice', text: '🥂 ¡Brindis general! Bebe todo el mundo.' });
+      announce({ kind: 'notice', art: 'brindis', text: '🥂 ¡Brindis general! Bebe todo el mundo.' });
       break;
     case 'prize': {
       const winner = pick(connected);
       repo.insertPower(randomUUID(), winner.id, pick(POWER_KINDS));
-      announce({ kind: 'notice', text: `🎁 Premio de Rocío: ${winner.nickname} gana un poder nuevo.` });
+      announce({ kind: 'notice', art: 'premio', text: `🎁 Premio de Rocío: ${winner.nickname} gana un poder nuevo.` });
       break;
     }
     case 'shuffle': {
@@ -85,7 +85,7 @@ export function fireEvent(room: Room, repo: Repository, connected: Player[], act
       const hands = active.map((p) => ({ playerId: p.id, powers: repo.powers(p.id).filter((x) => x.state === 'ready') }));
       const deck = shuffle(hands.flatMap((h) => h.powers));
       for (const hand of hands) for (const power of deck.splice(0, hand.powers.length)) repo.movePower(power.id, hand.playerId);
-      announce({ kind: 'notice', text: '🚿 ¡Hora del baño! Se han barajado los poderes de todos.' });
+      announce({ kind: 'notice', art: 'bano', text: '🚿 ¡Hora del baño! Se han barajado los poderes de todos.' });
       break;
     }
     case 'bone':

@@ -7,6 +7,8 @@ import type { Send, Snapshot } from '../net/useGame.ts';
 
 const TITLES = { potato: '🥔 ¡Patata caliente!', bone: '🦴 ¡El hueso de Rocío!', duel: '⚔️ Duelo', clock: '⏱️ Reloj ciego' };
 
+const ART = { potato: 'patata', bone: 'hueso', duel: 'duelo', clock: 'reloj' } as const;
+
 const Fuse = ({ game, total }: { game: MiniGameView; total: number }) => (
   <div className="fuse">
     <div key={game.id} style={{ animationDuration: `${total}ms`, animationDelay: `${game.remainingMs - total}ms` }} />
@@ -37,6 +39,7 @@ export function MiniGame({ state, send }: { state: Snapshot; send: Send }) {
     <div className={`paused alarm ${running ? 'live' : ''}`} role="alertdialog" aria-label={TITLES[game.kind]}>
       <div className="card">
         <h2>{TITLES[game.kind]}</h2>
+        <Rocio pose={ART[game.kind]} size={running ? 130 : 180} />
 
         {running && potato && (
           potato.holderId === state.meId ? (
@@ -106,7 +109,6 @@ export function MiniGame({ state, send }: { state: Snapshot; send: Send }) {
 
         {!running && (
           <>
-            <Rocio pose="brindis" />
             <h2>{game.loserIds!.length ? drinkOrder(game.loserIds!.map((id) => state.players.find((p) => p.id === id)?.nickname ?? 'alguien'), game.sips) : 'Nadie bebe'}</h2>
             {clock?.results && (
               <ul className="times">

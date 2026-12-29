@@ -67,6 +67,8 @@ export interface PowerEvent {
   kind: 'button' | 'order' | 'double' | 'favorite' | 'chaos' | 'notice';
   /** Aviso ya redactado (solo 'notice'). */
   text?: string;
+  /** Ilustración que acompaña al aviso (solo 'notice'). */
+  art?: 'brindis' | 'reves' | 'bano' | 'premio';
   actorId: string;
   targetId: string | null;
   /** La orden rebotó en un escudo. */
